@@ -2534,7 +2534,7 @@ function nmFitCase(feature){
 }
 // Is a BLM category, or one of its records, on the map: master switch, layer checkbox and disposition sublayer.
 const nmCaseOn=(slot,p)=>nmBlm.on()&&nmCaseSlots.get(slot)?.checked&&
-   (!p||!["leases","agreements"].includes(slot)||NMSublayers.choice(slot,p.disp));
+   (!p||!["leases","agreements"].includes(slot)||nmCaseVisible(slot,p));
 window.NMClickPanelUI=window.NMClickPanel.mount({map,L,loadScript:nmLoadCaseFile,
  townships:()=>nmTownshipGeometry(window.NM_TOWNSHIPS),
  pickAt:pt=>pickAt(pt,true),
