@@ -16,7 +16,7 @@
  },
  "stable_id_duplicate_values": 0,
  "blank_ids": 0,
- "source_csv": "OSE Points of Diversion FeatureServer live query 2026-12-28T06:17:37Z",
+ "source_csv": "OSE Points of Diversion FeatureServer live query 2026-12-28T08:08:21Z",
  "source_csv_sha256": "85919330cfcbef379eae0d486d3dab9baf41700582aeff169b4e1b0379929f9b",
  "coverage": "County-tagged LE/ED records only, geometry independently checked against delivered county outlines. County miscoding/missing tags outside this filter are not counted. Source uncertainty remains; no interpolation.",
  "coordinate": "NAD83 geographic display approximation on web map. Inverse native UTM (meters; zone per source); retain raw values. No surveyed or WGS84 transformation claimed.",
