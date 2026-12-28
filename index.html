@@ -724,8 +724,9 @@ async function showCell(gridName,key,fly=true,restoring=null){
 function srpHTML(nr){
   if(!nr) return "";
   if(state.srp?.landing && String(nr).trim()){
-    return `<tr><td>Serial Register Page</td><td><a class="srp" href="${state.srp.landing}" target="_blank" rel="noopener">Open BLM SRP (Report 122) ↗</a><br>
-    <span class="muted">No per-serial deep link exists — the SRP is generated inside the BLM Reports dashboard. Open the link, accept the DOI notice, then in the Serial Number(s) prompt choose More/Search &gt; Edit, paste <b>${nr}</b>, click OK, then Apply.</span></td></tr>`;
+    const srpUrl = "https://reports.blm.gov/iReport/MLRS/122/?sn=" + encodeURIComponent('"' + String(nr).trim() + '"');
+    return `<tr><td>Serial Register Page</td><td><a class="srp" href="${srpUrl}" target="_blank" rel="noopener">Open BLM SRP for ${nr} \u2197</a><br>
+    <span class="muted">Opens the Serial Register Page for this serial directly (BLM Report 122). If BLM shows its system notice, accept it once and the page follows.</span></td></tr>`;
   }
   return `<tr><td>Serial Register Page</td><td><span class="muted">SRP route not mapped for this serial in the MLRS extract.</span></td></tr>`;
 }
