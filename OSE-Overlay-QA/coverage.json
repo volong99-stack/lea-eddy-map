@@ -1,0 +1,31 @@
+{
+  "counts": {
+    "statewide_csv_rows": 279024,
+    "EDDY_county_code_rows": 9731,
+    "EDDY_plotted": 9589,
+    "LEA_county_code_rows": 22140,
+    "LEA_plotted": 21939,
+    "LEA_outside_or_county_disagrees": 201,
+    "EDDY_outside_or_county_disagrees": 142
+  },
+  "snapshot_dump_dates": {
+    "6/30/2026 6:00:00 AM": 31871
+  },
+  "datum_zone": {
+    "NAD83 / 13": 31871
+  },
+  "stable_id_duplicate_values": 0,
+  "blank_ids": 0,
+  "source_csv": "OSE_Points_of_Diversion_-7640144931816957028.csv",
+  "source_csv_sha256": "85919330cfcbef379eae0d486d3dab9baf41700582aeff169b4e1b0379929f9b",
+  "coverage": "County-tagged LE/ED records only, geometry independently checked against delivered county outlines. County miscoding/missing tags outside this filter are not counted. Source uncertainty remains; no interpolation.",
+  "coordinate": "NAD83 geographic display approximation on web map. Inverse native UTM (meters; zone per source); retain raw values. No surveyed or WGS84 transformation claimed.",
+  "catalog_as_of": "2026-11-01 (service description, not downloaded)",
+  "http": "Current FeatureServer query from QSM returned 400 Invalid URL; no fresh points or live comparison.",
+  "tests": [
+    "EPSG:26913 central-meridian inverse checks (equator and 40N)",
+    "every plotted location passed source county and polygon tests",
+    "county coverage reconciled",
+    "allowlist excludes all owner/contact fields"
+  ]
+}
