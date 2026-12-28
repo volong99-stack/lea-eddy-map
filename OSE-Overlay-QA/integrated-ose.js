@@ -5,7 +5,7 @@ const elem=(t,s)=>{const n=document.createElement(t);if(s)n.textContent=s;return
 const row=elem('fieldset'),legend=elem('legend','OSE water points of diversion');row.append(legend);
 const ctl=(label,initial)=>{const n=elem('label'),i=elem('input');i.type='checkbox';i.checked=initial;n.append(i,document.createTextNode(' '+label+' '));row.append(n);return i};
 const enabled=ctl('Show OSE diversions',false),lea=ctl('Lea',true),eddy=ctl('Eddy',true);
-const note=elem('p','Historical OSE snapshot: June 30, 2026. NAD83 UTM Zone 13, displayed as approximate geographic NAD83. Not OCD oil/gas wells. No interpolation; unmapped does not mean absent.');
+const note=elem('p','Historical OSE snapshot: December 1, 2026. NAD83 UTM Zone 13, displayed as approximate geographic NAD83. Not OCD oil/gas wells. No interpolation; unmapped does not mean absent.');
 const link=elem('a','OSE GIS');link.href='https://ose.nm.gov/GIS/index.php';link.target='_blank';link.rel='noopener';
 const coverage=elem('a','Coverage and exclusions');coverage.href='OSE-Overlay-QA/coverage.json';coverage.target='_blank';coverage.rel='noopener';
 const info=elem('p','Layer off.'), exportButton=elem('button','Export filtered OSE CSV (0)');exportButton.type='button';exportButton.disabled=true;
@@ -26,13 +26,13 @@ const norm=s=>String(s??'').trim().toUpperCase();
 const matches=r=>!query||[r.pod_rec_nb,r.pod_file].some(v=>norm(v)===query);
 const eligible=r=>(r.county_geometry==='LEA'?lea.checked:eddy.checked)&&matches(r);
 const owner=r=>'ose:'+r.pod_rec_nb;
-function select(r,locate){located=r;if(locate)map.setView([r.latitude_nad83,r.longitude_nad83],Math.max(map.getZoom(),13));report(detail(r),owner(r),{layer:"OSE water diversion",source:"OSE POD · June 30, 2026",...r,history_block:"Water diversion record. No oil or gas well identity is implied by this location."});}
+function select(r,locate){located=r;if(locate)map.setView([r.latitude_nad83,r.longitude_nad83],Math.max(map.getZoom(),13));report(detail(r),owner(r),{layer:"OSE water diversion",source:"OSE POD · December 1, 2026",...r,history_block:"Water diversion record. No oil or gas well identity is implied by this location."});}
 function invalidateIf(test){if(located&&!test(located)){onInvalidate(owner(located));located=null;}}
 const scale=100, key=(x,y)=>x+':'+y;
 function detail(r){const box=elem('div');box.append(elem('strong','OSE water point of diversion'));for(const line of [
 'POD: '+(r.pod_file||'Not provided')+' | Record: '+r.pod_rec_nb,
 'County: '+r.county_geometry,'Status: '+(r.pod_status||'Not provided'),'Use: '+(r.use_of_wel||'Not provided'),
-'Location: '+r.latitude_nad83+', '+r.longitude_nad83+' (NAD83; source accuracy unverified)','Dump date: June 30, 2026'])box.append(elem('p',line));return box}
+'Location: '+r.latitude_nad83+', '+r.longitude_nad83+' (NAD83; source accuracy unverified)','Dump date: December 1, 2026'])box.append(elem('p',line));return box}
 // CC overhaul: drawn dot and click target follow the shared point-size control (3 px dot, 3.5 px target at 1.0x).
 const ptScale=()=>window.NMPointSize?.getScale?.()||1;
 window.addEventListener('nm-point-size-change',()=>group.eachLayer(m=>m.setRadius?.(3*ptScale())));
@@ -49,7 +49,7 @@ registerPicker(function(pt){
  }
  const revision=generation;
  hits.sort((a,b)=>a.d-b.d||String(a.r.pod_rec_nb).localeCompare(String(b.r.pod_rec_nb)));
- return hits.map(({r})=>({kind:'ose',record:()=>r,source:'NM OSE water diversion · June 30, 2026 · approximate NAD83 location',available:()=>enabled.checked&&eligible(r)&&map.hasLayer(group),label:'OSE POD '+(r.pod_file||r.pod_rec_nb)+' · '+r.pod_rec_nb,preview:[r.county_geometry+' County',r.use_of_wel||'Use not supplied','June 30, 2026 snapshot'],open:()=>{if(revision===generation&&enabled.checked&&eligible(r)&&map.hasLayer(group))select(r,false)}}));
+ return hits.map(({r})=>({kind:'ose',record:()=>r,source:'NM OSE water diversion · December 1, 2026 · approximate NAD83 location',available:()=>enabled.checked&&eligible(r)&&map.hasLayer(group),label:'OSE POD '+(r.pod_file||r.pod_rec_nb)+' · '+r.pod_rec_nb,preview:[r.county_geometry+' County',r.use_of_wel||'Use not supplied','December 1, 2026 snapshot'],open:()=>{if(revision===generation&&enabled.checked&&eligible(r)&&map.hasLayer(group))select(r,false)}}));
 });
 function updateExport(rows=[]){
  shown=rows;exportButton.disabled=!shown.length;exportButton.textContent='Export filtered OSE CSV ('+shown.length.toLocaleString()+')';
