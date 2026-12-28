@@ -287,11 +287,11 @@ function mount(api){
    if(!box.hidden){box.scrollIntoView({block:"nearest"});host?.();}});
   w.restore=()=>{if(box)return;box=el("div","mcp-detail",null,w);fill(box);b.setAttribute("aria-expanded","true");};
   b.setAttribute("aria-expanded","false");return w;};
- // All serial-bearing case types use the same report landing, including serials
- // outside the oil and gas extract's list. Never synthesize a per-case URL.
+ // All serial-bearing case types use the same per-serial SRP link form,
+ // built from the record's own serial.
  const srpMapped=nr=>!!(window.NM_SRP?.landing&&String(nr||"").trim());
- // The BLM report has no per-serial address: the link opens the report page, and the serial is entered there.
- const srpLink=(row,nr)=>{if(!srpMapped(nr))return;const a=el("a","mcp-srp","Open BLM SRP");a.href=window.NM_SRP.landing;a.target="_blank";a.rel="noopener";a.title="Serial Register Page report. Enter serial "+nr+" there.";row.firstChild.after(a);};
+ // Per-serial deep link (verified Dec 28, 2026): the iReport runner takes the serial in the sn parameter, wrapped in quotes.
+ const srpLink=(row,nr)=>{if(!srpMapped(nr))return;const a=el("a","mcp-srp","Open BLM SRP");a.href="https://reports.blm.gov/iReport/MLRS/122/?sn="+encodeURIComponent("\""+String(nr).trim()+"\"");a.target="_blank";a.rel="noopener";a.title="Serial Register Page for serial "+nr+" - opens directly.";row.firstChild.after(a);};
  function caseRecord(box,kind,p){
   const acres=p.acres!=null?fmtN(p.acres,2):null;
   if(kind==="stateLease"){rows(box,[["Lease number",p.id],["Lessee (OGRID name)",opNote(p.lessee,p.lesseeRecorded)],["OGRID",p.ogrid],["Acreage",acres],["Status",p.status],["Effective date",p.eff]]);
@@ -299,7 +299,7 @@ function mount(api){
   const nr=(p.nr||"").trim();
   el("div","mcp-note","Source: BLM MLRS · "+(api.caseLabels?.[kind]||"case record"),box);
   rows(box,[["Serial (CSE_NR)",nr],["Name",p.name],["Lessee","not in the bundled MLRS extract"],["Product",p.prod],["Commodity",p.cmmdty],["Case type",p.type],["Disposition / status",p.disp],["Effective",p.eff],["Expires",p.exp],["Recorded acres",acres],["Formation",p.frmtn],["Producing",p.prdcng]]);
-  el("div","mcp-note",srpMapped(nr)?"Open BLM SRP leads to the report page; there is no direct link per serial. Accept the DOI notice, then under Serial Number(s) choose More/Search > Edit, paste "+nr+", click OK, then Apply.":"No BLM SRP route is mapped for this serial.",box);
+  el("div","mcp-note",srpMapped(nr)?"Open BLM SRP opens the Serial Register Page for "+nr+" directly. If BLM shows its system notice, accept it once and the page follows.":"No BLM SRP route is mapped for this serial.",box);
  }
  async function wellRecord(box,p){
   if(p.manual){
