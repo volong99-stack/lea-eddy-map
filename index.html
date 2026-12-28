@@ -747,11 +747,26 @@ function nmLoadCaseFile(src){
   if(!nmCaseLoads.has(src))nmCaseLoads.set(src,loadScript(src).catch(e=>{nmCaseLoads.delete(src);throw e;}));
   return nmCaseLoads.get(src);
 }
+/* Agreement kind sublayers (Long, Dec 28, 2026): the agreements layer splits by
+   kind, derived from the MLRS product string each record already carries. */
+function nmAgreementKind(p){
+  const prod=String(p?.prod||"");
+  if(prod.includes("COMMUNITIZATION"))return "Communitization agreements";
+  if(prod.includes("UNIT AGREEMENT"))return "Unit agreements";
+  return "Other agreements";
+}
+/* Agreement kind colors (Long, Dec 28, 2026): units and communitization
+   agreements draw in different colors. Keep in step with kindColors in
+   sublayers/switches.js, which paints the matching panel pins. */
+const NM_AGREEMENT_KIND_COLORS={"Unit agreements":"#2166ac","Communitization agreements":"#d95f02","Other agreements":"#636363"};
+const nmCaseVisible=(slot,p)=>NMSublayers.choice(slot,p?.disp)&&(slot!=="agreements"||NMSublayers.choice("agkind",nmAgreementKind(p)));
 async function loadCaseLayer(globalName, file, color, slot){
   if(!window[globalName]) await nmLoadCaseFile(`data/${file}`);
   return L.geoJSON(window[globalName], {renderer:canvasRenderer,
-    filter:f=>!["leases","agreements"].includes(slot)||NMSublayers.choice(slot,f.properties?.disp),
-    style:{weight:0.7, color, fillColor:color, fillOpacity:0.25},
+    filter:f=>!["leases","agreements"].includes(slot)||nmCaseVisible(slot,f.properties),
+    style:slot==="agreements"
+      ? f=>{const c=NM_AGREEMENT_KIND_COLORS[nmAgreementKind(f.properties)]||color;return {weight:0.7,color:c,fillColor:c,fillOpacity:0.25};}
+      : {weight:0.7, color, fillColor:color, fillOpacity:0.25},
     interactive:false});
 }
 
@@ -2204,7 +2219,7 @@ async function caseToggle(id, globalName, file, color, slot){
     nmCasePanels.get(slot)?.();
     if(!shown||filterChanged){
       if(state.layers[slot])map.removeLayer(state.layers[slot]);
-      if(!shown||(selectedForCsv?.kind===slot&&!NMSublayers.choice(slot,selectedForCsv.feature?.properties?.disp)))nmClearHidden(new Set([slot]));
+      if(!shown||(selectedForCsv?.kind===slot&&!nmCaseVisible(slot,selectedForCsv.feature?.properties)))nmClearHidden(new Set([slot]));
       if(filterChanged)delete state.layers[slot];
     }
     if(!shown)return;
@@ -2232,10 +2247,10 @@ const nmBlmRows=[...nmCaseSlots.values()].map(x=>x.closest("label")), nmBlmAt=do
 nmBlmRows[0].before(nmBlmAt);nmBlm=NMSublayers.group(nmBlmAt,"BLM cases",nmBlmRows,()=>{for(const f of nmCaseSync.values())f();window.NMLeasePickUI?.refreshSearch();});
 for(const slot of ["leases","agreements"]){
  const host=document.createElement("div");nmCaseSlots.get(slot).closest("label").after(host);
- nmCasePanels.set(slot,NMSublayers.panel(host,[slot],{context:"map2d",enabled:()=>nmBlm.on()&&nmCaseSlots.get(slot).checked}));
+ nmCasePanels.set(slot,NMSublayers.panel(host,slot==="agreements"?[slot,"agkind"]:[slot],{context:"map2d",enabled:()=>nmBlm.on()&&nmCaseSlots.get(slot).checked}));
 }
 NMSublayers.watch(key=>{
- if(nmCaseSync.has(key)){clearPick();stopHover();nmCaseSync.get(key)(true);}
+ if(nmCaseSync.has(key)||key==="agkind"){clearPick();stopHover();nmCaseSync.get(key==="agkind"?"agreements":key)(true);}
  else{
    if($("lyWells").checked){clearPick();stopHover();toggleWells(true);}
    nmNotifyWellFilters();

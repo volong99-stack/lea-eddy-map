@@ -118,6 +118,16 @@
       </footer>
     </form>`;
   document.body.append(editor);
+  // The header drags the panel. NMPaneDrag skips the header's buttons and
+  // fields, clamps the panel to the viewport, and leaves left/top on the
+  // editor element, so the position holds while the editor is hidden/shown.
+  const editorHeader = editor.querySelector("header");
+  if (window.NMPaneDrag && editorHeader) {
+    editorHeader.title = "Drag to move this panel";
+    editorHeader.style.cursor = "grab";
+    editorHeader.style.touchAction = "none";
+    window.NMPaneDrag.attachDrag(editor, editorHeader);
+  }
   const form = editor.querySelector("form"), add = $("mw-add"), feedback = $("mw-feedback");
   const fieldOf = key => form.elements.namedItem(key);
   const get = key => fieldOf(key).value.trim();
@@ -127,13 +137,25 @@
   const pointList = $("mw-points");
   let pointSerial = 0;
   let previous = null, draft = null, handle = null, adjustment = null;
+  let reconciledNote = "";
   function status(message, error=false) {
     feedback.textContent = message;
     feedback.classList.toggle("mw-error",error);
   }
   function invalid(message) { throw new Error(message); }
   const numeric = v => /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(v) && Number.isFinite(+v);
-  function pointFor(prefix) {
+  // The location fields a saved record was loaded with, per location group.
+  // Used on edit to tell which location method the user actually changed.
+  function priorFor(prefix, group) {
+    if (!previous) return null;
+    if (prefix === "surface") return previous.surface || null;
+    if (prefix === "kop") return previous.kop?.fields || null;
+    if (prefix === "bottom") return previous.bottom?.fields || null;
+    const row = group?.closest?.(".mw-point");
+    const i = row ? [...pointList.children].indexOf(row) : -1;
+    return i >= 0 ? previous.pathPoints?.[i]?.fields || null : null;
+  }
+  function pointFor(prefix, prior=null) {
     const a = Object.fromEntries(surfaceFields.map(k=>[k,get(prefix+k)]));
     const hasCalls = [a.section,a.township,a.range,a.nsFeet,a.ewFeet].some(Boolean);
     const hasCoords = !!(a.lat || a.lng);
@@ -144,17 +166,36 @@
     const legal = hasCalls ? geo.locate(a) : null;
     if (hasCoords && (!numeric(a.lat) || !numeric(a.lng) || Math.abs(+a.lat)>90 || Math.abs(+a.lng)>180))
       invalid("Enter two valid decimal degrees. New Mexico longitudes are negative.");
-    const survey = hasCoords ? {lat:+a.lat,lng:+a.lng} : null;
+    let survey = hasCoords ? {lat:+a.lat,lng:+a.lng} : null;
+    let legalAt = legal, fields = a;
     const distance = legal && survey ? geo.distanceFeet(legal,survey) : null;
-    if (distance > 150)
-      invalid("NAD 83 and footage differ by "+Math.round(distance).toLocaleString("en-US")+" ft (limit 150 ft). Correct the entries or clear one location method.");
-    const {lat,lng} = survey || legal;
+    if (distance > 150) {
+      // On edit, a well saved with both methods must still be movable: the
+      // method the user changed is the new location, and the stale values of
+      // the other method are dropped instead of vetoing the save. On add, and
+      // when both methods changed, the cross-check still guards the entry.
+      const callKeys = ["ul","section","township","range","nsFeet","ns","ewFeet","ew","county"];
+      const callsChanged = !!prior && callKeys.some(k=>String(a[k]??"")!==String(prior[k]??""));
+      const coordsChanged = !!prior && ["lat","lng"].some(k=>String(a[k]??"")!==String(prior[k]??""));
+      if (callsChanged && !coordsChanged) {
+        survey = null;
+        fields = {...a, lat:"", lng:""};
+        reconciledNote = "Location taken from the footage calls — the coordinates previously entered were dropped.";
+      } else if (coordsChanged && !callsChanged) {
+        legalAt = null;
+        fields = {...a, ul:"", section:"", township:"", range:"", nsFeet:"", ns:"NORTH", ewFeet:"", ew:"EAST"};
+        reconciledNote = "Location taken from the coordinates — the footage calls previously entered were dropped.";
+      } else {
+        invalid("NAD 83 and footage differ by "+Math.round(distance).toLocaleString("en-US")+" ft (limit 150 ft). Correct the entries or clear one location method.");
+      }
+    }
+    const {lat,lng} = survey || legalAt;
     const actualKey = NMClickPanelUI.sectionAt({lat,lng});
-    const key = actualKey || legal?.key || "";
-    const county = NM_SECTIONS.features.find(f=>f.properties.key===key)?.properties.county || legal?.county || "";
+    const key = actualKey || legalAt?.key || "";
+    const county = NM_SECTIONS.features.find(f=>f.properties.key===key)?.properties.county || legalAt?.county || "";
 
-    if (a.county && county && a.county!==county) invalid("The location maps to "+county+" County. Check the county or location.");
-    return {lat,lng,sectionKey:key,county:county||a.county,fields:a,method:survey?"NAD 83":"PLSS",distance};
+    if (fields.county && county && fields.county!==county) invalid("The location maps to "+county+" County. Check the county or location.");
+    return {lat,lng,sectionKey:key,county:county||fields.county,fields,method:survey?"NAD 83":"PLSS",distance:(survey&&legalAt)?distance:null};
   }
   function relativePoint(prefix,from) {
     if (!from) invalid("Complete the previous location first.");
@@ -178,13 +219,14 @@
   // A blank optional group is skipped. An incomplete point breaks the chain
   // until a valid absolute location establishes a new origin.
   function solve(live=false) {
+    reconciledNote="";
     let from=null, origin="Surface";
     function checkedPoint(prefix,label,group) {
       const relative=prefix!=="surface" && get(prefix+"mode")==="relative";
       const output=relative && group.querySelector(".mw-result");
       if (relative) group.querySelector(".mw-origin").textContent="From "+origin+" · Clockwise from true north";
       try {
-        const point=relative ? relativePoint(prefix,from) : pointFor(prefix);
+        const point=relative ? relativePoint(prefix,from) : pointFor(prefix,priorFor(prefix,group));
         if (point) {
           if (prefix==="surface" && adjustment) Object.assign(point,adjustment);
           from=point;
@@ -226,7 +268,7 @@
   }
   function reportPosition() {
     const match = !draft.sectionKey ? " · Outside mapped sections. Check coordinates." : draft.distance == null ? "" : " · calls agree within "+Math.ceil(draft.distance)+" ft";
-    status(fmtPoint(draft)+" · "+draft.method+match+"\nDrag the ring to refine the surface, then save.");
+    status(fmtPoint(draft)+" · "+draft.method+match+(reconciledNote?"\n"+reconciledNote:"")+"\nDrag the ring to refine the surface, then save.");
   }
   function sampling(busy) {
     editor.querySelector(".mw-scroll").inert=busy;
@@ -368,6 +410,9 @@
     resetHandle();
     try {
       const d=solve();
+      // Show the location exactly as it will be saved (a reconciled method
+      // drops the other method's boxes) before the ring is placed.
+      if (previous) setLocation("surface", d.surface);
       if (!$("lyWells").checked) $("lyWells").click();
       preview(d);
     } catch (err) { status(err.message,true); }

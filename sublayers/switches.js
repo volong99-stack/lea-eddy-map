@@ -2,6 +2,7 @@
 (() => {
 "use strict";
 const inv=window.NMSublayerInventory, missing="— not recorded —";
+const kindColors={"Unit agreements":"#2166ac","Communitization agreements":"#d95f02","Other agreements":"#636363"};
 const statusColors={"Active":"#1a9850","New":"#2b7bbb","Temporary Abandonment":"#e08214","Temporary Abandonment (expired)":"#b35806","Plugged (site released)":"#8c8c8c","Plugged (not released)":"#542788","Zone Plugged (permanent)":"#4d4d4d","Zone Plugged (temporary)":"#4d4d4d","Cancelled":"#c9c9c9","Never Drilled":"#e5e5e5","Dry Hole":"#000","Reclamation Fund Approved":"#a65628","Reclamation Fund Pending":"#a65628"};
 const norm=v=>v===null||v===undefined||v===""?missing:String(v);
 const views=[];
@@ -24,7 +25,7 @@ function emit(key){
  for(const f of listeners)f(key);
 }
 function input(label,text){const c=make(label,"input");c.type="checkbox";c.setAttribute("aria-label",text);return c;}
-const titles={status:"OCD well status",type:"OCD well type",direction:"OCD directional status",leases:"Lease disposition",agreements:"Agreement disposition"};
+const titles={status:"OCD well status",type:"OCD well type",direction:"OCD directional status",leases:"Lease disposition",agreements:"Agreement disposition",agkind:"Agreement kind"};
 function panel(host,keys,{context,enabled=()=>true}={}){
  const root=make(host,"div");root.className="nm-sublayer-panel";root.dataset.sublayerContext=context;
  const list=[];
@@ -42,6 +43,7 @@ function panel(host,keys,{context,enabled=()=>true}={}){
    const row=make(box,"label"),caption=key==="direction"?({V:"Vertical (V)",H:"Horizontal (H)",D:"Directional (D)"}[v]||v):v;
    const c=input(row,caption);c.dataset.value=v;items.set(v,c);
    if(key==="status"){const pin=make(row,"i");pin.style.backgroundColor=statusColors[v]||"#b3541e";}
+   if(key==="agkind"){const pin=make(row,"i");pin.style.backgroundColor=kindColors[v]||"#5b2d8e";}
    make(row,"span",caption);tallies.set(v,make(row,"small",count.toLocaleString("en-US")));
    c.onchange=()=>{const s=states.get(key);if(c.checked)s.add(v);else s.delete(v);emit(key);};
   };
