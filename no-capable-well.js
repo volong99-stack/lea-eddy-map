@@ -14,6 +14,22 @@
    Dec 29 rulings: a well is inside a case if its surface point OR recorded bottom hole is inside.
    Listed leases, CAs and PAs are Authorized only. Operator standing follows the 14-month amended rule,
    with the former 15-month allowance calculation retained for comparison only.
+   Dec 29 take-point ruling (Long, relayed by Muse): "Surface hole location for vertical wells is ok, for
+   horizontal wells, it can be misleading. Only the take points matters. Production comes from the take points."
+   Dec 29 drop-the-segments decision (Long, relayed by Muse): DROP THE SEGMENTS. Points only. Supersedes the
+   earlier segment version (08DB5440), which also counted the straight line between consecutive bottom holes.
+   Applied with the data the map has (data/bottom-holes.js directionFlag and bottomHoleRecords; no take-point
+   fields exist in the map data):
+   - Vertical (V) wells: unchanged, surface point OR primary recorded bottom hole.
+   - Horizontal (H) and directional (D) wells: the surface point does not count. The well is inside a case
+     only when a recorded bottom hole point (every bottomHoleRecords entry, plus the primary bottomHole if it
+     is not among them) is inside the case. No straight lines are drawn between bottom-hole records, so a
+     lateral that passes through a case with no recorded bottom hole inside it does not hold that case.
+     H/D wells with no usable bottom hole cannot hold a case.
+   - No direction flag (blank, or the well is absent from bottom-holes.js): unchanged, surface point OR
+     primary recorded bottom hole when one exists; surface point only when none exists.
+   The bottom hole is the toe end of the well as the data records it, not a surveyed take point; true
+   take points are not in the map data.
 */
 (function (root) {
   "use strict";
@@ -21,6 +37,9 @@
   var CELL = 0.02;
   var ACTIVE = "Active";
   var TA = "Temporary Abandonment";
+  // Dec 29 drop-the-segments decision: H/D wells count by recorded bottom hole points only. The segment
+  // code below is kept but inactive; no straight lines between bottom-hole records are built or tested.
+  var SEGMENTS_ENABLED = false;
 
   function digits(v) { return String(v == null ? "" : v).replace(/\D/g, ""); }
 
@@ -123,6 +142,48 @@
     return false;
   }
 
+  function orient(ax, ay, bx, by, cx, cy) {
+    var v = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    var scale = (Math.abs(bx - ax) + Math.abs(by - ay)) * (Math.abs(cx - ax) + Math.abs(cy - ay)) + 1e-300;
+    if (Math.abs(v) <= 1e-12 * scale) return 0;
+    return v > 0 ? 1 : -1;
+  }
+  function withinBox(px, py, ax, ay, bx, by) {
+    return px >= Math.min(ax, bx) - 1e-12 && px <= Math.max(ax, bx) + 1e-12 &&
+      py >= Math.min(ay, by) - 1e-12 && py <= Math.max(ay, by) + 1e-12;
+  }
+  // Closed segments: touching at an end or overlapping collinearly counts as intersecting.
+  function segmentsIntersect(ax, ay, bx, by, cx, cy, dx, dy) {
+    var o1 = orient(ax, ay, bx, by, cx, cy), o2 = orient(ax, ay, bx, by, dx, dy);
+    var o3 = orient(cx, cy, dx, dy, ax, ay), o4 = orient(cx, cy, dx, dy, bx, by);
+    if (o1 !== o2 && o3 !== o4 && o1 !== 0 && o2 !== 0 && o3 !== 0 && o4 !== 0) return true;
+    if (o1 === 0 && withinBox(cx, cy, ax, ay, bx, by)) return true;
+    if (o2 === 0 && withinBox(dx, dy, ax, ay, bx, by)) return true;
+    if (o3 === 0 && withinBox(ax, ay, cx, cy, dx, dy)) return true;
+    if (o4 === 0 && withinBox(bx, by, cx, cy, dx, dy)) return true;
+    return false;
+  }
+  function segmentHitsRings(ax, ay, bx, by, rings) {
+    for (var r = 0; r < (rings || []).length; r++) {
+      var ring = rings[r] || [];
+      for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        if (segmentsIntersect(ax, ay, bx, by, ring[j][0], ring[j][1], ring[i][0], ring[i][1])) return true;
+      }
+    }
+    return false;
+  }
+  // A segment is inside a case if either end is inside (boundary counts) or it touches/crosses any ring edge.
+  function segmentHitsGeometry(ax, ay, bx, by, geom) {
+    if (!geom) return false;
+    if (geometryContains(ax, ay, geom) || geometryContains(bx, by, geom)) return true;
+    if (geom.type === "Polygon") return segmentHitsRings(ax, ay, bx, by, geom.coordinates);
+    if (geom.type === "MultiPolygon") {
+      var parts = geom.coordinates || [];
+      for (var i = 0; i < parts.length; i++) if (segmentHitsRings(ax, ay, bx, by, parts[i])) return true;
+    }
+    return false;
+  }
+
   function geomBBox(geom) {
     var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     function walk(c) {
@@ -142,20 +203,32 @@
   }
 
   function cellKey(ix, iy) { return ix + ":" + iy; }
+  // Grid entries are well points (surface or bottom-hole copies, with surfacePoint naming the owning well) and,
+  // for H/D wells, segments between recorded bottom holes. A segment is filed in every cell its bounding box
+  // covers, so a segment that crosses a case is found even when both ends lie outside the case bbox.
   function buildIndex(points) {
     var grid = new Map();
-    for (var i = 0; i < points.length; i++) {
-      var p = points[i];
-      var k = cellKey(Math.floor(p.lng / CELL), Math.floor(p.lat / CELL));
+    function file(k, p) {
       var bucket = grid.get(k);
       if (!bucket) { bucket = []; grid.set(k, bucket); }
       bucket.push(p);
+    }
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      if (p.seg) {
+        var x0 = Math.floor(p.bbox[0] / CELL), x1 = Math.floor(p.bbox[2] / CELL);
+        var y0 = Math.floor(p.bbox[1] / CELL), y1 = Math.floor(p.bbox[3] / CELL);
+        for (var gx = x0; gx <= x1; gx++) for (var gy = y0; gy <= y1; gy++) file(cellKey(gx, gy), p);
+      } else {
+        file(cellKey(Math.floor(p.lng / CELL), Math.floor(p.lat / CELL)), p);
+      }
     }
     return grid;
   }
   function candidates(grid, bbox) {
     var out = [];
     if (!grid || !bbox) return out;
+    var segSeen = null;
     var ix0 = Math.floor(bbox[0] / CELL), ix1 = Math.floor(bbox[2] / CELL);
     var iy0 = Math.floor(bbox[1] / CELL), iy1 = Math.floor(bbox[3] / CELL);
     for (var ix = ix0; ix <= ix1; ix++) {
@@ -164,6 +237,14 @@
         if (!bucket) continue;
         for (var i = 0; i < bucket.length; i++) {
           var p = bucket[i];
+          if (p.seg) {
+            if (p.bbox[2] < bbox[0] || p.bbox[0] > bbox[2] || p.bbox[3] < bbox[1] || p.bbox[1] > bbox[3]) continue;
+            if (!segSeen) segSeen = new Set();
+            if (segSeen.has(p)) continue;
+            segSeen.add(p);
+            out.push(p);
+            continue;
+          }
           if (p.lng < bbox[0] || p.lng > bbox[2] || p.lat < bbox[1] || p.lat > bbox[3]) continue;
           out.push(p);
         }
@@ -179,11 +260,10 @@
       var p = cand[i];
       var well = p.surfacePoint || p;
       if (seen && seen.has(well)) continue;
-      if (geometryContains(p.lng, p.lat, geom)) {
-        if (p.hasBottom || p.surfacePoint) {
-          if (!seen) seen = new Set();
-          seen.add(well);
-        }
+      var hit = p.seg ? segmentHitsGeometry(p.ax, p.ay, p.bx, p.by, geom) : geometryContains(p.lng, p.lat, geom);
+      if (hit) {
+        if (!seen) seen = new Set();
+        seen.add(well);
         out.push(well);
       }
     }
@@ -194,6 +274,18 @@
     return !!(d && d.provenance && d.wells);
   }
 
+  function usableLatLng(lat, lng) {
+    if (typeof lat !== "number" || typeof lng !== "number" || !isFinite(lat) || !isFinite(lng)) return false;
+    if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return false;
+    return true;
+  }
+  function directionOf(e) {
+    var f = e && e.directionFlag != null ? String(e.directionFlag).trim().toUpperCase() : "";
+    return f;
+  }
+
+  // api -> { lat, lng (primary bottom hole, or null), flag, pts: [[lng, lat], ...] (every usable recorded
+  // bottom hole in stored order, primary appended if it is not among them), records (raw count) }
   function indexBottoms(d) {
     var out = new Map();
     if (!d) return out;
@@ -202,18 +294,30 @@
     Object.keys(src).forEach(function (key) {
       var e = src[key];
       if (!e) return;
-      var lat, lng;
+      var lat = null, lng = null, flag = "", pts = [], records = 0;
       if (compact) {
         if (!Array.isArray(e) || e.length < 10) return;
-        lat = e[8]; lng = e[9];
+        if (usableLatLng(e[8], e[9])) { lat = e[8]; lng = e[9]; pts.push([lng, lat]); }
+        records = 1;
       } else {
-        if (!e.bottomHole) return;
-        lat = e.bottomHole.latitude;
-        lng = e.bottomHole.longitude;
+        flag = directionOf(e);
+        if (e.bottomHole && usableLatLng(e.bottomHole.latitude, e.bottomHole.longitude)) {
+          lat = e.bottomHole.latitude; lng = e.bottomHole.longitude;
+        }
+        var recs = Array.isArray(e.bottomHoleRecords) ? e.bottomHoleRecords : [];
+        records = recs.length;
+        for (var i = 0; i < recs.length; i++) {
+          var r = recs[i];
+          if (r && usableLatLng(r.latitude, r.longitude)) pts.push([r.longitude, r.latitude]);
+        }
+        if (lat != null) {
+          var found = false;
+          for (var j = 0; j < pts.length; j++) if (pts[j][0] === lng && pts[j][1] === lat) { found = true; break; }
+          if (!found) pts.push([lng, lat]);
+        }
       }
-      if (typeof lat !== "number" || typeof lng !== "number" || !isFinite(lat) || !isFinite(lng)) return;
-      if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return;
-      out.set(digits(key), { lat: lat, lng: lng });
+      if (lat == null && !pts.length) return;
+      out.set(digits(key), { lat: lat, lng: lng, flag: flag, pts: pts, records: records });
     });
     return out;
   }
@@ -316,18 +420,55 @@
       });
     });
     var bottoms = indexBottoms(bottomSrc);
+    function isLateral(b) { return !!b && (b.flag === "H" || b.flag === "D"); }
     function wellIndex(points) {
       if (!bottoms.size) return buildIndex(points);
       var all = [];
       for (var k = 0; k < points.length; k++) {
         var p0 = points[k];
         var b = bottoms.get(p0.api);
+        if (isLateral(b)) {
+          // Take-point ruling: H/D wells are placed by recorded bottom holes only, never by the surface hole.
+          var pts = b.pts, prev = null;
+          for (var q = 0; q < pts.length; q++) {
+            var c = pts[q];
+            if (prev && prev[0] === c[0] && prev[1] === c[1]) continue;
+            p0.hasBottom = true;
+            all.push(Object.assign({}, p0, { lng: c[0], lat: c[1], surfacePoint: p0 }));
+            if (prev && SEGMENTS_ENABLED) {
+              all.push({
+                seg: true, ax: prev[0], ay: prev[1], bx: c[0], by: c[1], surfacePoint: p0,
+                bbox: [Math.min(prev[0], c[0]), Math.min(prev[1], c[1]), Math.max(prev[0], c[0]), Math.max(prev[1], c[1])]
+              });
+            }
+            prev = c;
+          }
+          continue;
+        }
         all.push(p0);
-        if (!b || (b.lng === p0.lng && b.lat === p0.lat)) continue;
+        if (!b || b.lat == null || (b.lng === p0.lng && b.lat === p0.lat)) continue;
         p0.hasBottom = true;
         all.push(Object.assign({}, p0, { lng: b.lng, lat: b.lat, surfacePoint: p0 }));
       }
       return buildIndex(all);
+    }
+    var geomStats = null;
+    if (bottoms.size) {
+      geomStats = { V: 0, H: 0, D: 0, blankWithBottom: 0, blankNoBottom: 0, notInBottomData: 0, otherFlag: 0,
+        lateralNoBottom: 0, lateralMultiRecord: 0, multiRecordAll: 0, lateralSegments: 0, surfaceFallback: 0 };
+      byApi.forEach(function (p) {
+        var b = bottoms.get(p.api);
+        if (!b) { geomStats.notInBottomData++; geomStats.surfaceFallback++; return; }
+        if (b.records > 1) geomStats.multiRecordAll++;
+        if (b.flag === "V") geomStats.V++;
+        else if (b.flag === "H" || b.flag === "D") {
+          geomStats[b.flag]++;
+          if (!b.pts.length) geomStats.lateralNoBottom++;
+          if (b.pts.length > 1) { geomStats.lateralMultiRecord++; geomStats.lateralSegments += b.pts.length - 1; }
+        } else if (b.flag === "") {
+          if (b.lat == null) { geomStats.blankNoBottom++; geomStats.surfaceFallback++; } else geomStats.blankWithBottom++;
+        } else geomStats.otherFlag++;
+      });
     }
     var bottomApis = new Set();
     for (var wi = 0; wi < wells.length; wi++) {
@@ -339,6 +480,7 @@
       wells: wells,
       bottomsReady: !!bottomSrc,
       bottomCount: bottomApis.size,
+      geomStats: geomStats,
       producingIdx: wellIndex(producing),
       shutinIdx: wellIndex(shutin),
       activeIdx: wellIndex(active),
@@ -657,8 +799,12 @@
   function footerText(prep) {
     return "Idle-well basis: dataset last full month " + prep.lastFullMonth +
       ". Days idle are calendar days from the end of each well's last producing month to today. " +
-      (prep.bottomsReady ? "Case tests use each well's surface point or its recorded bottom hole; " +
-        prep.bottomCount.toLocaleString("en-US") + " wells have a usable bottom hole. " : "") +
+      (prep.bottomsReady ? "Case tests (Dec 29 take-point ruling): vertical wells, and wells with no direction flag, use the surface point or the recorded bottom hole. " +
+        "Horizontal and directional wells do not use the surface hole; they count only when a recorded bottom hole point is inside the case (bottom hole points only). " +
+        "The bottom hole is the toe end of the well, not a surveyed take point; true take points are not in the map data. " +
+        prep.bottomCount.toLocaleString("en-US") + " wells have a usable bottom hole" +
+        (prep.geomStats ? "; " + prep.geomStats.lateralNoBottom.toLocaleString("en-US") + " horizontal/directional wells have none and cannot hold a case" : "") +
+        ". " : "") +
       "Operator standing is computed from this map's OCD data under the amended 19.15.5.9(A)(4) inactive-well test (effective September 22, 2026); OCD's records are official. " +
       "It cannot see agreed compliance orders or final orders (wells under an order do not count against an operator at OCD), injection activity, beneficial-use determinations, every requirement of 19.15.25.8 NMAC, financial-assurance prongs, or case-by-case transport-termination orders. OCD's permitting system is the official record. Data basis: production axis last full month " +
       prep.lastFullMonth + ".";
@@ -1129,6 +1275,8 @@
     computeStanding: computeStanding,
     isAuthorized: isAuthorized,
     geometryContains: geometryContains,
+    segmentHitsGeometry: segmentHitsGeometry,
+    indexBottoms: indexBottoms,
     daysIdle: daysIdle,
     rankIdleWells: rankIdleWells,
     filterIdleRank: filterIdleRank,
