@@ -292,6 +292,45 @@ function mount(api){
  const srpMapped=nr=>!!(window.NM_SRP?.landing&&String(nr||"").trim());
  // Per-serial deep link (verified Dec 28, 2026): the iReport runner takes the serial in the sn parameter, wrapped in quotes.
  const srpLink=(row,nr)=>{if(!srpMapped(nr))return;const a=el("a","mcp-srp","Open BLM SRP");a.href="https://reports.blm.gov/iReport/MLRS/122/?sn="+encodeURIComponent("\""+String(nr).trim()+"\"");a.target="_blank";a.rel="noopener";a.title="Serial Register Page for serial "+nr+" - opens directly.";row.firstChild.after(a);};
+
+ function normOnrrName(s){return String(s||"").replace(/\s+/g," ").trim().toUpperCase();}
+ let onrrHoldingPromise=null;
+ function ensureOnrrHolding(){
+  if(window.NM_ONRR_HOLDING)return Promise.resolve(window.NM_ONRR_HOLDING);
+  if(!onrrHoldingPromise)onrrHoldingPromise=Promise.resolve(loadScript("data/onrr-holding.js")).then(()=>window.NM_ONRR_HOLDING).catch(err=>{onrrHoldingPromise=null;throw err;});
+  return onrrHoldingPromise;
+ }
+ function appendOnrrIds(box,kind,nr,p){
+  if(kind==="leases"||kind==="stateLease"||!nr)return;
+  const host=el("div","mcp-onrr",null,box);
+  ensureOnrrHolding().then(data=>{
+   const c=data&&data.cases?data.cases[nr]:null;
+   if(!c||!(c.onrrAgreementNbr||c.legacyAgreementNbr||c.onrrName)){host.remove();return;}
+   const mapName=String((p&&p.name)||c.mapName||"").trim();
+   const onrrName=String(c.onrrName||"").trim();
+   const differs=normOnrrName(onrrName)!==normOnrrName(mapName);
+   const heading=el("div","mcp-note","ONRR identifiers",host);heading.style.fontWeight="600";
+   rows(host,[
+    [differs?"ONRR name (ONRR's)":"ONRR name", onrrName||"—"],
+    ["MLRS serial", nr],
+    ["ONRR agreement number", c.onrrAgreementNbr||"—"],
+    ["Legacy agreement number", c.legacyAgreementNbr||"—"]
+   ]);
+   const leases=c.committedLeases||[];
+   el("div","mcp-note","Committed leases ("+leases.length+")",host);
+   if(!leases.length){el("div","mcp-note","No active ONRR committed lease is recorded for this agreement.",host);return;}
+   const table=el("table",null,null,host);
+   const hr=el("tr",null,null,table);
+   ["MLRS serial","Legacy lease number","ONRR lease number"].forEach(h=>el("th",null,h,hr));
+   leases.forEach(L=>{
+    const tr=el("tr",null,null,table);
+    const mlrs=L.mlrs||"(no MLRS serial)";
+    el("td",null,L.inMap===false?mlrs+" (not on this map)":mlrs,tr);
+    el("td",null,L.legacy||"—",tr);
+    el("td",null,L.onrrLease||"—",tr);
+   });
+  }).catch(()=>{host.textContent="ONRR identifiers could not be loaded.";});
+ }
  function caseRecord(box,kind,p){
   const acres=p.acres!=null?fmtN(p.acres,2):null;
   if(kind==="stateLease"){rows(box,[["Lease number",p.id],["Lessee (OGRID name)",opNote(p.lessee,p.lesseeRecorded)],["OGRID",p.ogrid],["Acreage",acres],["Status",p.status],["Effective date",p.eff]]);
@@ -300,6 +339,7 @@ function mount(api){
   el("div","mcp-note","Source: BLM MLRS · "+(api.caseLabels?.[kind]||"case record"),box);
   rows(box,[["Serial (CSE_NR)",nr],["Name",p.name],["Lessee","not in the bundled MLRS extract"],["Product",p.prod],["Commodity",p.cmmdty],["Case type",p.type],["Disposition / status",p.disp],["Effective",p.eff],["Expires",p.exp],["Recorded acres",acres],["Formation",p.frmtn],["Producing",p.prdcng]]);
   el("div","mcp-note",srpMapped(nr)?"Open BLM SRP opens the Serial Register Page for "+nr+" directly. If BLM shows its system notice, accept it once and the page follows.":"No BLM SRP route is mapped for this serial.",box);
+  appendOnrrIds(box,kind,nr,p);
  }
  async function wellRecord(box,p){
   if(p.manual){
