@@ -30,6 +30,11 @@
      primary recorded bottom hole when one exists; surface point only when none exists.
    The bottom hole is the toe end of the well as the data records it, not a surveyed take point; true
    take points are not in the map data.
+   Dec 29 ONRR association build (Long, relayed by Muse): direct lease holding keeps the points-only test above
+   and is not formation specific. CAs, PAs and units require a producing well whose pool formation matches the
+   case formation, bounded for units and PAs by the formations the unit specifies. A lease with an active (A)
+   ONRR commitment to a held agreement is removed from the lease list as AGREEMENT HELD.
+   Only cases absent from the ONRR extract use overlap fallback (>=98% of the lease inside the agreement/PA).
 */
 (function (root) {
   "use strict";
@@ -476,6 +481,7 @@
       if (bottoms.has(wa)) bottomApis.add(wa);
     }
     return {
+      formationWells: indexFormationWells(bottomSrc),
       byApi: byApi,
       wells: wells,
       bottomsReady: !!bottomSrc,
@@ -593,8 +599,306 @@
     return typeof d === "string" && d.trim().toLowerCase() === "authorized";
   }
 
+  // Dec 29 ONRR association build. Lease commitments come from the ONRR extract.
+  // Only Authorized cases with no ONRR rows use the precomputed >=98% overlap fallback.
+  function holdingSerial(f) {
+    return f && f.properties && f.properties.nr != null ? String(f.properties.nr) : "";
+  }
+  function usableFormation(p) {
+    return !!p && (p.all || p.kind === "interval" || (p.formations && p.formations.length > 0));
+  }
+  function selectFormation(c, options) {
+    options = options || {};
+    if (!c) return { raw: "", kind: "unknown", formations: [], excluded: [], source: "none" };
+    var chosen, source;
+    if (c.source === "ONRR" && usableFormation(c.onrrForm)) {
+      chosen = c.onrrForm; source = "ONRR";
+    } else if (c.source !== "ONRR") {
+      chosen = c.mapForm; source = "map frmtn (uncovered case)";
+    } else if (!options.noFormationFallback && usableFormation(c.mapForm)) {
+      chosen = c.mapForm; source = "map frmtn (ONRR label names no formation)";
+    } else {
+      chosen = c.onrrForm; source = "ONRR";
+    }
+    chosen = chosen || { raw: "", kind: "unknown", formations: [], excluded: [] };
+    return Object.assign({}, chosen, { source: source });
+  }
+  function unitBound(c, options) {
+    options = options || {};
+    if (!c) return { raw: "", kind: "unknown", formations: [], excluded: [], source: "none" };
+    // The unit agreement's own map record states the formations the unit unitizes.
+    if (!options.unitUseOnrr && usableFormation(c.mapForm))
+      return Object.assign({}, c.mapForm, { source: "map unit frmtn" });
+    return selectFormation(c, options);
+  }
+
+  // Approximate Permian Basin order, shallow to deep. Used only for unit interval descriptions.
+  var STRATA = {
+    "SANTA ROSA":[-1,-1], "SALADO":[0,0], "TANSILL":[1,1], "YATES":[2,2],
+    "SEVEN RIVERS":[3,3], "QUEEN":[4,4], "PENROSE":[4,4], "GRAYBURG":[5,5],
+    "SAN ANDRES":[6,6], "BELL CANYON":[3,3], "CHERRY CANYON":[4,5],
+    "BRUSHY CANYON":[6,6], "DELAWARE":[3,6], "GLORIETA":[7,7],
+    "PADDOCK":[8,8], "BLINEBRY":[9,9], "TUBB":[10,10], "DRINKARD":[11,11],
+    "YESO":[7,11], "ABO":[12,12], "AVALON":[8,8], "BONE SPRING":[8,12],
+    "WOLFCAMP":[13,13], "WOLFBONE":[8,13], "UPPER PENNSYLVANIAN":[14,15],
+    "CISCO":[14,14], "CANYON":[15,15], "MIDDLE PENNSYLVANIAN":[16,16],
+    "STRAWN":[16,16], "ATOKA":[17,17], "MORROW":[18,18],
+    "LOWER PENNSYLVANIAN":[18,18], "PENNSYLVANIAN":[14,18],
+    "CHESTER":[19,19], "MISSISSIPPIAN":[19,19], "BARNETT":[19,19],
+    "DEVONIAN":[20,20], "SILURIAN":[21,21], "FUSSELMAN":[21,21],
+    "ORDOVICIAN":[22,22], "MONTOYA":[22,22], "SIMPSON":[22,22],
+    "MCKEE":[22,22], "ELLENBURGER":[22,22]
+  };
+  function intervalMatch(spec, wf) {
+    var u = String(spec.raw || "").toUpperCase().replace(/\s+/g, " ");
+    var b = spec.bounds || [];
+    var w = STRATA[wf.f];
+    if (!w || !b.length || /\b(FT|FEET)\b|\d/.test(u)) return "unresolved";
+    var a = STRATA[b[0].f], z = b.length > 1 ? STRATA[b[1].f] : null;
+    if (!a) return "unresolved";
+    if (/\bBELOW\b|\bUNDER\b/.test(u)) {
+      var edge = /BELOW (?:THE )?BASE/.test(u) ? a[1] : a[0];
+      if (w[0] > edge || (/BELOW (?:THE )?TOP/.test(u) && w[0] === edge)) return "match";
+      if (w[1] < edge || (w[1] === edge && /BELOW (?:THE )?BASE/.test(u))) return "different";
+      return "unresolved";
+    }
+    if (/^SURFACE TO\b/.test(u)) {
+      // Upper boundary inclusions are evaluated by whole-formation ranges.
+      if (w[1] <= a[1] && (w[1] < a[0] || /BASE/.test(u) && w[0] === a[0] && w[1] === a[1])) return "match";
+      if (w[0] > a[1]) return "different";
+      if (/BASE/.test(u) && w[1] < a[0]) return "match";
+      return "unresolved";
+    }
+    if (/\bTO\b/.test(u) && b.length === 2 && z) {
+      if (w[0] >= a[0] && w[1] <= z[1] &&
+          !(/^TOP OF .* TO (?:THE )?TOP OF/.test(u) && w[1] >= z[0])) return "match";
+      if (w[1] < a[0] || w[0] > z[1]) return "different";
+      if (/^TOP OF .* TO (?:THE )?TOP OF/.test(u) && w[0] > z[1]) return "different";
+      return "unresolved";
+    }
+    return "unresolved";
+  }
+
+  function singleMatch(a, w, parents) {
+    if (a.f === w.f) {
+      if (a.sub && w.sub && a.sub !== w.sub) return "different";
+      return "match";
+    }
+    if ((parents[w.f] || []).indexOf(a.f) !== -1) return "match";
+    if ((parents[a.f] || []).indexOf(w.f) !== -1) return "unresolved";
+    var combined = { "WOLFBONE":["WOLFCAMP","BONE SPRING","AVALON"],
+      "PERMO PENNSYLVANIAN":["WOLFCAMP","ABO","PENNSYLVANIAN","UPPER PENNSYLVANIAN","CISCO","CANYON"] };
+    if ((combined[a.f] || []).indexOf(w.f) !== -1 || (combined[w.f] || []).indexOf(a.f) !== -1) return "unresolved";
+    return "different";
+  }
+
+  function formationMatch(spec, pool, parents, options) {
+    options = options || {};
+    if (!spec || !usableFormation(spec)) return "unresolved";
+    if (!pool || !pool.formations || !pool.formations.length) return "unresolved";
+    var uncertain = false, matched = 0;
+    for (var j = 0; j < pool.formations.length; j++) {
+      var w = pool.formations[j], one = "different";
+      var excluded = false;
+      (spec.excluded || []).forEach(function (e) {
+        if (e.f === w.f && (!e.sub || e.sub === w.sub)) excluded = true;
+      });
+      if (excluded) continue;
+      if (spec.all) one = "match";
+      else if (spec.kind === "interval") one = options.noIntervals ? "unresolved" : intervalMatch(spec, w);
+      else {
+        for (var i = 0; i < spec.formations.length; i++) {
+          var m = singleMatch(spec.formations[i], w, parents);
+          if (m === "match") { one = "match"; break; }
+          if (m === "unresolved") one = "unresolved";
+        }
+      }
+      if (one === "match") matched++;
+      if (one === "unresolved") uncertain = true;
+    }
+    if (matched) {
+      if (options.strictCommingled && matched !== pool.formations.length) return "unresolved";
+      return "match";
+    }
+    return uncertain ? "unresolved" : "different";
+  }
+
+  // Compare a narrow formation with the parent unit's specified bound.
+  function wellInUnit(bound, pool, parents, options) {
+    if (!pool || !pool.formations || !pool.formations.length) return "unresolved";
+    return formationMatch(bound, pool, parents, options);
+  }
+
+  function buildHolding(prep, data, agreements, pas, options) {
+    options = options || {};
+    var parents = data.parents || {};
+    var wells = prep.formationWells || new Map();
+    var result = { data: data, cases: new Map(), leaseHeld: new Map(), options: options };
+    var all = [];
+    (agreements || []).forEach(function (f) { if (isAuthorized(f)) all.push(f); });
+    (pas || []).forEach(function (f) { if (isAuthorized(f)) all.push(f); });
+
+    function poolOf(id) {
+      return id == null ? null : (data.pools[String(id)] || null);
+    }
+    function test(c, f, spec, bound, w) {
+      var info = wells.get(w.api);
+      var candidatesPools = [];
+      if (info) {
+        if (info.lateral) {
+          info.points.forEach(function (p) {
+            if (geometryContains(p.lng, p.lat, f.geometry)) candidatesPools.push(p);
+          });
+        } else {
+          candidatesPools.push({ pool: info.primary, lng: null, lat: null });
+        }
+      }
+      if (!candidatesPools.length) candidatesPools.push({ pool: null });
+      var unresolved = false, first = null, reason = "";
+      for (var i = 0; i < candidatesPools.length; i++) {
+        var p = candidatesPools[i], pool = poolOf(p.pool);
+        var m = formationMatch(spec, pool, parents, options);
+        var why = "formation unresolved";
+        if (c.type === "PA" && !options.ignoreUnitBound) {
+          // Match the individual pool formation against both the PA and its parent unit.
+          if (pool && pool.formations && pool.formations.length) {
+            var accepted = [], paUnresolved = false, boundUnresolved = false, paAny = false;
+            pool.formations.forEach(function (wf) {
+              var single = { formations: [wf] };
+              var pm = formationMatch(spec, single, parents, options);
+              if (pm === "different") return;
+              paAny = true;
+              if (pm === "unresolved") { paUnresolved = true; return; }
+              if (!bound || !usableFormation(bound)) {
+                if (options.lenientUnitBound) accepted.push(wf);
+                else boundUnresolved = true;
+                return;
+              }
+              var bm = formationMatch(bound, single, parents, options);
+              if (bm === "match") accepted.push(wf);
+              else if (bm === "unresolved") boundUnresolved = true;
+            });
+            if (accepted.length) {
+              m = options.strictCommingled && accepted.length !== pool.formations.length ? "unresolved" : "match";
+            } else if (paUnresolved || boundUnresolved || !usableFormation(spec)) {
+              m = "unresolved";
+              if (boundUnresolved) why = "unit bound unresolved";
+            } else {
+              m = "different";
+              if (paAny) why = "outside unit formations";
+            }
+          } else {
+            m = "unresolved";
+          }
+        } else if (c.type === "UNIT" && !options.ignoreUnitBound && m === "match") {
+          // A unit cannot hold through a formation that its own unit record does not specify.
+          var acceptedUnit = pool.formations.filter(function (wf) {
+            var single = { formations: [wf] };
+            return formationMatch(spec, single, parents, options) === "match" &&
+              (!bound || !usableFormation(bound) || formationMatch(bound, single, parents, options) === "match");
+          });
+          if (!acceptedUnit.length) {
+            var possible = pool.formations.some(function (wf) {
+              var single = { formations: [wf] };
+              return formationMatch(spec, single, parents, options) === "match" &&
+                formationMatch(bound, single, parents, options) === "unresolved";
+            });
+            m = possible ? "unresolved" : "different";
+            why = possible ? "unit bound unresolved" : "outside unit formations";
+          }
+        }
+        var ev = {
+          api: w.apiRaw || w.api, name: w.name, pool: p.pool == null ? "" : String(p.pool),
+          poolName: pool ? pool.name : null,
+          formations: pool ? pool.formations.map(function (x) { return (x.sub ? x.sub + " " : "") + x.f; }) : [],
+          match: m, why: m === "different" ? (why === "outside unit formations" ? why : "different formation") :
+            m === "unresolved" ? why : "match",
+          lng: p.lng, lat: p.lat
+        };
+        if (!first) first = ev;
+        if (m === "match") return ev;
+        if (m === "unresolved" && !unresolved) { unresolved = true; first = ev; }
+      }
+      return first;
+    }
+
+    all.forEach(function (f) {
+      var s = holdingSerial(f), c = data.cases[s];
+      if (!c) throw new Error("ONRR holding data has no entry for " + s);
+      var spec = selectFormation(c, options);
+      var bound = null, parent = null;
+      if (c.type === "PA") {
+        parent = c.parent ? data.cases[c.parent] : null;
+        bound = parent ? unitBound(parent, options) : null;
+      } else if (c.type === "UNIT") {
+        bound = unitBound(c, options);
+      }
+      var bbox = geomBBox(f.geometry);
+      var producing = bbox ? hitsInside(prep.producingIdx, f.geometry, bbox) : [];
+      var evidence = producing.map(function (w) { return test(c, f, spec, bound, w); });
+      var heldWells = evidence.filter(function (e) { return e.match === "match"; });
+      var entry = {
+        serial: s, type: c.type, source: c.source, name: c.name, formation: spec,
+        parent: c.parent || null, parentBasis: c.parentBasis || "",
+        unitBound: bound, held: heldWells.length > 0, evidence: evidence,
+        unresolved: evidence.some(function (e) { return e.match === "unresolved"; }),
+        feature: f,
+        shutin: function () {
+          if (!bbox) return [];
+          return hitsInside(prep.shutinIdx, f.geometry, bbox).filter(function (w) {
+            return test(c, f, spec, bound, w).match === "match";
+          });
+        }
+      };
+      result.cases.set(s, entry);
+      if (!entry.held) return;
+      if (c.type === "OTHER") return;
+      if (c.type === "UNIT" && options.noDirectUnits) return;
+      if (c.source !== "ONRR" && options.noOverlap) return;
+      c.leases.forEach(function (l) {
+        var list = result.leaseHeld.get(l[0]);
+        if (!list) { list = []; result.leaseHeld.set(l[0], list); }
+        list.push({
+          reason: c.source === "ONRR" ? "AGREEMENT HELD" : "AGREEMENT HELD (OVERLAP FALLBACK)",
+          agreement: s, type: c.type, name: c.name, source: c.source,
+          formation: spec.raw, formationSource: spec.source,
+          csvLine: l[1], leaseAgency: l[2], subdivision: l[3],
+          overlap: l.length > 4 ? l[4] : null,
+          well: heldWells[0]
+        });
+      });
+    });
+    return result;
+  }
+
+  function indexFormationWells(d) {
+    var out = new Map();
+    if (!d || isCompactBottoms(d)) return out;
+    Object.keys(d).forEach(function (key) {
+      var e = d[key];
+      if (!e) return;
+      var flag = directionOf(e);
+      var points = [];
+      (e.bottomHoleRecords || []).forEach(function (r) {
+        if (r && usableLatLng(r.latitude, r.longitude))
+          points.push({ lng: r.longitude, lat: r.latitude, pool: r.pool_idn == null ? null : String(r.pool_idn) });
+      });
+      var primary = e.sourceFields && e.sourceFields.pool_idn != null ? String(e.sourceFields.pool_idn) : null;
+      if (e.bottomHole && usableLatLng(e.bottomHole.latitude, e.bottomHole.longitude)) {
+        var exists = points.some(function (p) {
+          return p.lng === e.bottomHole.longitude && p.lat === e.bottomHole.latitude;
+        });
+        if (!exists) points.push({ lng: e.bottomHole.longitude, lat: e.bottomHole.latitude, pool: primary });
+      }
+      out.set(digits(key), { lateral: flag === "H" || flag === "D", primary: primary, points: points });
+    });
+    return out;
+  }
+
   function analyzeFeatures(features, prep, standing, opts) {
     opts = opts || {};
+    var holding = prep.holding || null;
+    var removedByAgreement = [];
     var today = opts.today || new Date();
     var rows = [];
     var considered = 0;
@@ -609,9 +913,26 @@
       considered++;
       var geom = f.geometry;
       var bbox = geomBBox(geom);
-      if (bbox && hitsInside(prep.producingIdx, geom, bbox).length) continue;
+      var heldCase = holding && !opts.leases ? holding.cases.get(holdingSerial(f)) : null;
+      var formationTest = !!(holding && !opts.leases && (opts.agreements || opts.pas));
+      if (formationTest && !heldCase)
+        throw new Error("Holding result missing for " + holdingSerial(f));
+      if (formationTest) {
+        if (heldCase.held) continue;
+      } else if (bbox && hitsInside(prep.producingIdx, geom, bbox).length) continue;
+      if (holding && opts.leases && holding.leaseHeld.has(holdingSerial(f))) {
+        var associations = holding.leaseHeld.get(holdingSerial(f)).slice().sort(function (a, b) {
+          return (a.source === "ONRR" ? 0 : 1) - (b.source === "ONRR" ? 0 : 1);
+        });
+        removedByAgreement.push({
+          serial: holdingSerial(f), name: f.properties.name || "",
+          reason: associations[0].reason, associations: associations
+        });
+        continue;
+      }
       var activeHits = bbox ? hitsInside(prep.activeIdx, geom, bbox) : [];
       var shutHits = bbox ? hitsInside(prep.shutinIdx, geom, bbox) : [];
+      if (formationTest) shutHits = heldCase.shutin();
       var taHits = bbox ? hitsInside(prep.taIdx, geom, bbox) : [];
       var reason = shutHits.length ? "SHUT-IN ONLY" : "NO CAPABLE WELL";
       var taOnly = activeHits.length === 0 && taHits.length > 0;
@@ -625,6 +946,10 @@
       var idle = bbox ? idleDetail(prep, geom, bbox, today) : { idle: [], idleCount: 0, longestIdle: null };
       rows.push({
         serial: props.nr == null ? "" : String(props.nr),
+        associationSource: formationTest ? heldCase.source : "",
+        formationStatus: formationTest ?
+          (!usableFormation(heldCase.formation) ? "UNRESOLVED FORMATION" :
+            heldCase.unresolved ? "UNRESOLVED WELL OR UNIT FORMATION" : "") : "",
         name: props.name == null ? "" : String(props.name),
         disp: props.disp == null ? "" : String(props.disp),
         acres: props.acres == null ? "" : props.acres,
@@ -657,7 +982,10 @@
       shutInOnly: shutN,
       noCapable: noCapN,
       pastPrimary: pastN,
-      operatorFlag: opN
+      operatorFlag: opN,
+      agreementHeld: removedByAgreement,
+      agreementHeldOnrr: removedByAgreement.filter(function (x) { return x.associations[0].source === "ONRR"; }).length,
+      agreementHeldFallback: removedByAgreement.filter(function (x) { return x.associations[0].source !== "ONRR"; }).length
     };
   }
 
@@ -805,9 +1133,19 @@
         prep.bottomCount.toLocaleString("en-US") + " wells have a usable bottom hole" +
         (prep.geomStats ? "; " + prep.geomStats.lateralNoBottom.toLocaleString("en-US") + " horizontal/directional wells have none and cannot hold a case" : "") +
         ". " : "") +
+      (prep.holding ? "AGREEMENT HELD is based on the ONRR lease-to-agreement cross-reference (Cross-Reference Lease to Agreement Number): an active ONRR commitment to a held agreement or participating area holds that lease. " +
+        "Only Authorized agreements and participating areas absent from the ONRR extract use overlap fallback (at least 98% of the lease area inside the case); those are overlap fallback, not ONRR records. " +
+        "CAs, units and participating areas require production matching their formation (ONRR PA/Form Name where available, otherwise the map formation); participating areas must also be within their unit's formations. " +
+        "Unresolved formations do not count as a match. Direct holding of a lease is not formation specific. " : "") +
       "Operator standing is computed from this map's OCD data under the amended 19.15.5.9(A)(4) inactive-well test (effective September 22, 2026); OCD's records are official. " +
       "It cannot see agreed compliance orders or final orders (wells under an order do not count against an operator at OCD), injection activity, beneficial-use determinations, every requirement of 19.15.25.8 NMAC, financial-assurance prongs, or case-by-case transport-termination orders. OCD's permitting system is the official record. Data basis: production axis last full month " +
-      prep.lastFullMonth + ".";
+      prep.lastFullMonth + "." +
+      (function () {
+        var meta = (prep.holding && prep.holding.data) || (typeof window !== "undefined" ? window.NM_ONRR_HOLDING : null);
+        if (!meta || !meta.xrefUpdated) return "";
+        var label = meta.xrefUpdatedSource === "refresh date" ? "refresh date " : "XREF updated ";
+        return " ONRR association data vintage: " + label + meta.xrefUpdated + ".";
+      })();
   }
 
   function renderCaseList(category, result, prep) {
@@ -823,7 +1161,9 @@
       (result.authorizedOnly ? "Authorized cases only; " + result.excludedDisposition + " non-Authorized cases excluded. " : "") +
       "SHUT-IN ONLY: " + result.shutInOnly + ". NO CAPABLE WELL: " + result.noCapable +
       ". TA-only: " + result.taOnly +
-      (category === "leases" ? ". Past primary term: " + result.pastPrimary + "." : ".");
+      (category === "leases" ? ". Past primary term: " + result.pastPrimary + "." : ".") +
+      (category === "leases" && prep.holding ? " AGREEMENT HELD: " + result.agreementHeldOnrr +
+        " removed by ONRR; " + result.agreementHeldFallback + " removed by overlap fallback." : "");
     var frag = document.createDocumentFragment();
     result.rows.forEach(function (row) {
       var li = el("li", { class: "nocap-case" });
@@ -834,6 +1174,8 @@
       if (row.taOnly) top.appendChild(el("span", { class: "nocap-tag" }, "TA-only"));
       if (row.pastPrimary) top.appendChild(el("span", { class: "nocap-tag" }, "PAST PRIMARY TERM · " + row.termBasis));
       if (row.operatorFlag) top.appendChild(el("span", { class: "nocap-tag nocap-bad" }, "OPERATOR INACTIVE-WELL REVIEW"));
+      if (row.associationSource === "OVERLAP FALLBACK") top.appendChild(el("span", { class: "nocap-tag" }, "OVERLAP FALLBACK"));
+      if (row.formationStatus) top.appendChild(el("span", { class: "nocap-tag" }, row.formationStatus));
       li.appendChild(top);
       li.appendChild(el("div", { class: "nocap-meta" },
         "Disposition: " + (row.disp || "—") +
@@ -971,11 +1313,21 @@
     catch (e) { state.bottomPromise = null; throw e; }
   }
 
+  async function ensureHolding(prep) {
+    if (prep.holding) return prep;
+    var holdingData = await ensureGlobal("NM_ONRR_HOLDING", "data/onrr-holding.js");
+    var allAgreements = await ensureGlobal("NM_AGREEMENTS", "data/agreements.js");
+    var allPas = await ensureGlobal("NM_PARTICIPATING", "data/participating.js");
+    if (!prep.holding) prep.holding = buildHolding(prep, holdingData, allAgreements.features || [], allPas.features || []);
+    return prep;
+  }
+
   async function runCategory(category) {
     setBusy(true, "Working…");
     await yieldPaint();
     try {
       var prep = await ensurePrepared();
+      try { await ensureGlobal("NM_ONRR_HOLDING", "data/onrr-holding.js"); } catch (e) {}
       if (category === "idleRank") {
         state.idleRank = rankIdleWells(prep.wells, { wells: prep.idleWells }, new Date());
         var ranked = renderIdleRank(prep, "all", IDLE_PAGE);
@@ -988,6 +1340,7 @@
         return state.standing;
       }
       prep = await ensureBottomPrepared();
+      prep = await ensureHolding(prep);
       if (category === "pas") {
         var paData = null;
         try { paData = await ensureGlobal("NM_PARTICIPATING", "data/participating.js"); }
@@ -1003,7 +1356,7 @@
           setBusy(false);
           return { listed: 0, considered: 0, taOnly: 0, missing: true, rows: [] };
         }
-        var paResult = analyzeFeatures(paFeats, prep, state.standing, { leases: false });
+        var paResult = analyzeFeatures(paFeats, prep, state.standing, { leases: false, pas: true });
         renderCaseList("pas", paResult, prep);
         setBusy(false);
         return paResult;
@@ -1016,7 +1369,7 @@
         return leaseResult;
       }
       var agreements = await ensureGlobal("NM_AGREEMENTS", "data/agreements.js");
-      var caResult = analyzeFeatures(agreements.features || [], prep, state.standing, { predicate: isCA, leases: false });
+      var caResult = analyzeFeatures(agreements.features || [], prep, state.standing, { predicate: isCA, leases: false, agreements: true });
       renderCaseList("cas", caResult, prep);
       setBusy(false);
       return caResult;
@@ -1285,6 +1638,9 @@
     termFlag: termFlag,
     isCA: isCA,
     toCsv: toCsv,
+    buildHolding: buildHolding,
+    formationMatch: formationMatch,
+    footerText: footerText,
     state: state
   };
 
