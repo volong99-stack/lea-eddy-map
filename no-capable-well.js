@@ -1,0 +1,1146 @@
+/* NMNoCapableWell — leases / CAs / PAs with no actually-producing well, plus operator standing and the idle-well ranking.
+   Lea/Eddy map, Part 20 and public. Same code both builds.
+   Updated spec on F:\MapTasks-20261229\SPEC-NO-CAPABLE-WELL-BUTTONS.txt, including idle-day and operator-standing addenda.
+
+   Capable of producing = NMOCD status exactly "Active". TA is not capable.
+   Actually producing = Active and not in NM_IDLE_WELLS.
+   Shut-in capable = Active and in NM_IDLE_WELLS.
+   A case is listed when no actually-producing well is inside its polygon.
+   Reason: SHUT-IN ONLY if it has a shut-in capable well; otherwise NO CAPABLE WELL.
+   TA-only tag: no Active well, and at least one status exactly "Temporary Abandonment".
+   Listed leases past primary term sort to the top.
+   PAs are read from window.NM_PARTICIPATING (data/participating.js) when that file has features.
+   Highlight uses its own overlay and does not turn other layers on.
+   Dec 29 rulings: a well is inside a case if its surface point OR recorded bottom hole is inside.
+   Listed leases, CAs and PAs are Authorized only. Operator standing follows the 14-month amended rule,
+   with the former 15-month allowance calculation retained for comparison only.
+*/
+(function (root) {
+  "use strict";
+
+  var CELL = 0.02;
+  var ACTIVE = "Active";
+  var TA = "Temporary Abandonment";
+
+  function digits(v) { return String(v == null ? "" : v).replace(/\D/g, ""); }
+
+  // operator-links.js rewrites well[6] to a consolidated corporate family and keeps
+  // the OCD-recorded operator in recordedFor(tuple). Standing is per recorded operator.
+  function recordedOperator(w) {
+    var links = root.NMOperatorLinks;
+    if (links && typeof links.recordedFor === "function") {
+      var rec = links.recordedFor(w);
+      if (rec != null && String(rec) !== "") return String(rec);
+    }
+    return w && w[6] != null ? String(w[6]) : "";
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise(function (resolve, reject) {
+      var existing = document.querySelector('script[data-nocap-src="' + src + '"]');
+      if (existing) {
+        if (existing.getAttribute("data-nocap-loaded") === "1") return resolve();
+        existing.addEventListener("load", function () { resolve(); });
+        existing.addEventListener("error", function () { reject(new Error("Could not load " + src)); });
+        return;
+      }
+      var s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.setAttribute("data-nocap-src", src);
+      s.onload = function () { s.setAttribute("data-nocap-loaded", "1"); resolve(); };
+      s.onerror = function () { reject(new Error("Could not load " + src)); };
+      document.body.appendChild(s);
+    });
+  }
+
+  function ensureGlobal(globalName, src) {
+    if (root[globalName]) return Promise.resolve(root[globalName]);
+    var loader = (typeof loadScript === "function") ? loadScript : loadScriptOnce;
+    return Promise.resolve().then(function () { return loader(src); }).then(function () {
+      if (!root[globalName]) throw new Error(src + " loaded but " + globalName + " is missing");
+      return root[globalName];
+    });
+  }
+
+  function getMap() {
+    if (root.map && root.map.fitBounds) return root.map;
+    try { if (typeof map !== "undefined" && map && map.fitBounds) return map; } catch (e) {}
+    return null;
+  }
+  function getL() {
+    if (root.L) return root.L;
+    try { if (typeof L !== "undefined") return L; } catch (e) {}
+    return null;
+  }
+
+  function onSegment(px, py, ax, ay, bx, by) {
+    var dx = bx - ax, dy = by - ay;
+    if (dx === 0 && dy === 0) return px === ax && py === ay;
+    var cross = (px - ax) * dy - (py - ay) * dx;
+    var scale = Math.abs(dx) + Math.abs(dy) + 1;
+    if (Math.abs(cross) > 1e-12 * scale) return false;
+    var dot = (px - ax) * dx + (py - ay) * dy;
+    if (dot < -1e-12) return false;
+    var len2 = dx * dx + dy * dy;
+    if (dot - len2 > 1e-12) return false;
+    return true;
+  }
+
+  function ringState(px, py, ring) {
+    var inside = false;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      var xi = ring[i][0], yi = ring[i][1];
+      var xj = ring[j][0], yj = ring[j][1];
+      if (onSegment(px, py, xj, yj, xi, yi)) return 2;
+      var intersect = ((yi > py) !== (yj > py)) &&
+        (px < (xj - xi) * (py - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside ? 1 : 0;
+  }
+
+  function polygonContains(px, py, rings) {
+    if (!rings || !rings.length) return false;
+    var outer = ringState(px, py, rings[0]);
+    if (outer === 2) return true;
+    if (outer === 0) return false;
+    for (var h = 1; h < rings.length; h++) {
+      var hs = ringState(px, py, rings[h]);
+      if (hs === 2) return true;
+      if (hs === 1) return false;
+    }
+    return true;
+  }
+
+  function geometryContains(px, py, geom) {
+    if (!geom) return false;
+    if (geom.type === "Polygon") return polygonContains(px, py, geom.coordinates);
+    if (geom.type === "MultiPolygon") {
+      var parts = geom.coordinates || [];
+      for (var i = 0; i < parts.length; i++) if (polygonContains(px, py, parts[i])) return true;
+    }
+    return false;
+  }
+
+  function geomBBox(geom) {
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    function walk(c) {
+      if (!c) return;
+      if (typeof c[0] === "number") {
+        if (c[0] < minX) minX = c[0];
+        if (c[0] > maxX) maxX = c[0];
+        if (c[1] < minY) minY = c[1];
+        if (c[1] > maxY) maxY = c[1];
+        return;
+      }
+      for (var i = 0; i < c.length; i++) walk(c[i]);
+    }
+    if (geom) walk(geom.coordinates);
+    if (!isFinite(minX)) return null;
+    return [minX, minY, maxX, maxY];
+  }
+
+  function cellKey(ix, iy) { return ix + ":" + iy; }
+  function buildIndex(points) {
+    var grid = new Map();
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      var k = cellKey(Math.floor(p.lng / CELL), Math.floor(p.lat / CELL));
+      var bucket = grid.get(k);
+      if (!bucket) { bucket = []; grid.set(k, bucket); }
+      bucket.push(p);
+    }
+    return grid;
+  }
+  function candidates(grid, bbox) {
+    var out = [];
+    if (!grid || !bbox) return out;
+    var ix0 = Math.floor(bbox[0] / CELL), ix1 = Math.floor(bbox[2] / CELL);
+    var iy0 = Math.floor(bbox[1] / CELL), iy1 = Math.floor(bbox[3] / CELL);
+    for (var ix = ix0; ix <= ix1; ix++) {
+      for (var iy = iy0; iy <= iy1; iy++) {
+        var bucket = grid.get(cellKey(ix, iy));
+        if (!bucket) continue;
+        for (var i = 0; i < bucket.length; i++) {
+          var p = bucket[i];
+          if (p.lng < bbox[0] || p.lng > bbox[2] || p.lat < bbox[1] || p.lat > bbox[3]) continue;
+          out.push(p);
+        }
+      }
+    }
+    return out;
+  }
+  function hitsInside(grid, geom, bbox) {
+    var cand = candidates(grid, bbox);
+    var out = [];
+    var seen = null;
+    for (var i = 0; i < cand.length; i++) {
+      var p = cand[i];
+      var well = p.surfacePoint || p;
+      if (seen && seen.has(well)) continue;
+      if (geometryContains(p.lng, p.lat, geom)) {
+        if (p.hasBottom || p.surfacePoint) {
+          if (!seen) seen = new Set();
+          seen.add(well);
+        }
+        out.push(well);
+      }
+    }
+    return out;
+  }
+
+  function isCompactBottoms(d) {
+    return !!(d && d.provenance && d.wells);
+  }
+
+  function indexBottoms(d) {
+    var out = new Map();
+    if (!d) return out;
+    var compact = isCompactBottoms(d);
+    var src = compact ? d.wells : d;
+    Object.keys(src).forEach(function (key) {
+      var e = src[key];
+      if (!e) return;
+      var lat, lng;
+      if (compact) {
+        if (!Array.isArray(e) || e.length < 10) return;
+        lat = e[8]; lng = e[9];
+      } else {
+        if (!e.bottomHole) return;
+        lat = e.bottomHole.latitude;
+        lng = e.bottomHole.longitude;
+      }
+      if (typeof lat !== "number" || typeof lng !== "number" || !isFinite(lat) || !isFinite(lng)) return;
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return;
+      out.set(digits(key), { lat: lat, lng: lng });
+    });
+    return out;
+  }
+
+  function parseDay(s) {
+    if (!s) return null;
+    var m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return null;
+    return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  }
+  function todayUTC(d) {
+    d = d || new Date();
+    return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+  function addYears(utc, years) {
+    var d = new Date(utc);
+    var y = d.getUTCFullYear() + years;
+    var m = d.getUTCMonth();
+    var day = d.getUTCDate();
+    var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    return Date.UTC(y, m, Math.min(day, last));
+  }
+  function endOfMonthUTC(ym) {
+    var m = String(ym || "").match(/^(\d{4})-(\d{2})/);
+    if (!m) return null;
+    return Date.UTC(+m[1], +m[2], 0);
+  }
+  function daysIdle(last, today) {
+    var end = endOfMonthUTC(last);
+    if (end == null) return null;
+    return Math.round((todayUTC(today) - end) / 86400000);
+  }
+
+  function termFlag(props, today) {
+    var exp = props && props.exp;
+    var now = todayUTC(today);
+    if (exp) {
+      var e = parseDay(exp);
+      if (e != null && e < now) return { past: true, basis: "exp date" };
+      return { past: false, basis: "" };
+    }
+    var eff = props && props.eff;
+    var start = parseDay(eff);
+    if (start == null) return { past: false, basis: "" };
+    if (addYears(start, 10) < now) return { past: true, basis: "eff + 10 yr (est.)" };
+    return { past: false, basis: "" };
+  }
+
+  function isCA(feature) {
+    var prod = String((feature.properties && feature.properties.prod) || "");
+    return prod.indexOf("COMMUNITIZATION") !== -1;
+  }
+  function isPlugged(status) {
+    return String(status || "").indexOf("Plugged") !== -1;
+  }
+
+  var state = {
+    ready: null,
+    prep: null,
+    panel: null,
+    highlight: null,
+    current: null,
+    standing: null
+  };
+
+  function prepare(wells, idleSrc, bottomSrc) {
+    var byApi = new Map();
+    var producing = [], shutin = [], active = [], ta = [];
+    var idleWells = (idleSrc && idleSrc.wells) || {};
+    var idleSet = new Set(Object.keys(idleWells).map(digits));
+    for (var i = 0; i < wells.length; i++) {
+      var w = wells[i];
+      var p = {
+        lng: Number(w[0]),
+        lat: Number(w[1]),
+        api: digits(w[2]),
+        apiRaw: w[2] == null ? "" : String(w[2]),
+        name: w[3] == null ? "" : String(w[3]),
+        status: w[5] == null ? "" : String(w[5]),
+        operator: recordedOperator(w)
+      };
+      if (!isFinite(p.lng) || !isFinite(p.lat)) continue;
+      byApi.set(p.api, p);
+      if (p.status === ACTIVE) {
+        active.push(p);
+        if (idleSet.has(p.api)) shutin.push(p);
+        else producing.push(p);
+      } else if (p.status === TA) ta.push(p);
+    }
+    var idlePts = [];
+    var unmatched = 0;
+    Object.keys(idleWells).forEach(function (api) {
+      var rec = idleWells[api] || {};
+      var pt = byApi.get(digits(api));
+      if (!pt) { unmatched++; return; }
+      idlePts.push({
+        lng: pt.lng, lat: pt.lat, api: digits(api),
+        name: pt.name, status: pt.status || rec.status || "",
+        operator: pt.operator, last: rec.last || "", months: rec.months
+      });
+    });
+    var bottoms = indexBottoms(bottomSrc);
+    function wellIndex(points) {
+      if (!bottoms.size) return buildIndex(points);
+      var all = [];
+      for (var k = 0; k < points.length; k++) {
+        var p0 = points[k];
+        var b = bottoms.get(p0.api);
+        all.push(p0);
+        if (!b || (b.lng === p0.lng && b.lat === p0.lat)) continue;
+        p0.hasBottom = true;
+        all.push(Object.assign({}, p0, { lng: b.lng, lat: b.lat, surfacePoint: p0 }));
+      }
+      return buildIndex(all);
+    }
+    var bottomApis = new Set();
+    for (var wi = 0; wi < wells.length; wi++) {
+      var wa = digits(wells[wi][2]);
+      if (bottoms.has(wa)) bottomApis.add(wa);
+    }
+    return {
+      byApi: byApi,
+      wells: wells,
+      bottomsReady: !!bottomSrc,
+      bottomCount: bottomApis.size,
+      producingIdx: wellIndex(producing),
+      shutinIdx: wellIndex(shutin),
+      activeIdx: wellIndex(active),
+      taIdx: wellIndex(ta),
+      idleIdx: wellIndex(idlePts),
+      producingCount: producing.length,
+      shutinCount: shutin.length,
+      activeCount: active.length,
+      taCount: ta.length,
+      unmatchedIdle: unmatched,
+      lastFullMonth: (idleSrc && idleSrc.last_full_month) || "2026-10",
+      idleWells: idleWells
+    };
+  }
+
+  function allowanceFor(n) {
+    if (n <= 100) return Math.min(2, n * 0.5);
+    if (n <= 500) return 5;
+    if (n <= 1000) return 7;
+    return 10;
+  }
+
+  function computeStanding(wells, prep) {
+    var ops = new Map();
+    function rec(name) {
+      var o = ops.get(name);
+      if (!o) {
+        o = { operator: name, wells: 0, producing: 0, shutin: 0, against: 0, oldAgainst: 0 };
+        ops.set(name, o);
+      }
+      return o;
+    }
+    var idleWells = prep.idleWells || {};
+    for (var i = 0; i < wells.length; i++) {
+      var w = wells[i];
+      var name = recordedOperator(w);
+      if (!name) name = "(no operator)";
+      var o = rec(name);
+      o.wells++;
+      var status = w[5] == null ? "" : String(w[5]);
+      var api = digits(w[2]);
+      var idle = idleWells[api];
+      if (status === ACTIVE) {
+        if (idle) o.shutin++;
+        else o.producing++;
+      }
+      if (!idle) continue;
+      var months = Number(idle.months);
+      if (!(months >= 14)) continue;
+      if (isPlugged(status)) continue;
+      if (status === TA) continue;
+      o.against++;
+      if (months >= 15) o.oldAgainst++;
+    }
+    var bad = [], good = [];
+    var summary = { oldBad: 0, oldGood: 0, oldWells: 0, amendedWells: 0, wells: 0 };
+    ops.forEach(function (o) {
+      // Former allowance is retained only to show the old-rule comparison.
+      o.allowance = allowanceFor(o.wells);
+      o.oldGood = !(o.oldAgainst > o.allowance);
+      o.oldVerdict = o.oldGood ? "In good standing" : "Not in good standing";
+      // The amended rule has no numeric allowance. Counted inactive wells are a data flag
+      // for review, not a final determination of compliance.
+      o.good = o.against === 0;
+      o.verdict = o.good ? "No 14-month inactive wells found" : "Has 14-month inactive wells - review";
+      o.share = o.wells ? o.against / o.wells : 0;
+      summary.wells += o.wells;
+      summary.oldWells += o.oldAgainst;
+      summary.amendedWells += o.against;
+      if (o.oldGood) summary.oldGood++; else summary.oldBad++;
+      if (o.good) good.push(o); else bad.push(o);
+    });
+    bad.sort(function (a, b) {
+      if (b.against !== a.against) return b.against - a.against;
+      return a.operator.localeCompare(b.operator);
+    });
+    good.sort(function (a, b) { return a.operator.localeCompare(b.operator); });
+    var badNames = new Set(bad.map(function (o) { return o.operator; }));
+    return { bad: bad, good: good, badNames: badNames, operators: ops.size, summary: summary };
+  }
+
+  function idleDetail(prep, geom, bbox, today) {
+    var hits = hitsInside(prep.idleIdx, geom, bbox).map(function (p) {
+      return { api: p.api, name: p.name, status: p.status, last: p.last, days: daysIdle(p.last, today) };
+    });
+    hits.sort(function (a, b) {
+      var da = a.days == null ? -1 : a.days;
+      var db = b.days == null ? -1 : b.days;
+      if (db !== da) return db - da;
+      return String(a.api).localeCompare(String(b.api));
+    });
+    var longest = null;
+    for (var i = 0; i < hits.length; i++) {
+      if (hits[i].days != null && (longest == null || hits[i].days > longest)) longest = hits[i].days;
+    }
+    return { idle: hits, idleCount: hits.length, longestIdle: longest };
+  }
+
+  function operatorFlag(prep, geom, bbox, standing) {
+    var act = hitsInside(prep.activeIdx, geom, bbox);
+    if (!act.length) return false;
+    for (var i = 0; i < act.length; i++) {
+      if (!standing.badNames.has(act[i].operator)) return false;
+    }
+    return true;
+  }
+
+  function isAuthorized(f) {
+    var d = f && f.properties && f.properties.disp;
+    return typeof d === "string" && d.trim().toLowerCase() === "authorized";
+  }
+
+  function analyzeFeatures(features, prep, standing, opts) {
+    opts = opts || {};
+    var today = opts.today || new Date();
+    var rows = [];
+    var considered = 0;
+    var excludedDisposition = 0;
+    var categoryTotal = 0;
+    var taOnlyN = 0, shutN = 0, noCapN = 0, pastN = 0, opN = 0;
+    for (var i = 0; i < features.length; i++) {
+      var f = features[i];
+      if (opts.predicate && !opts.predicate(f)) continue;
+      categoryTotal++;
+      if (!opts.allDispositions && !isAuthorized(f)) { excludedDisposition++; continue; }
+      considered++;
+      var geom = f.geometry;
+      var bbox = geomBBox(geom);
+      if (bbox && hitsInside(prep.producingIdx, geom, bbox).length) continue;
+      var activeHits = bbox ? hitsInside(prep.activeIdx, geom, bbox) : [];
+      var shutHits = bbox ? hitsInside(prep.shutinIdx, geom, bbox) : [];
+      var taHits = bbox ? hitsInside(prep.taIdx, geom, bbox) : [];
+      var reason = shutHits.length ? "SHUT-IN ONLY" : "NO CAPABLE WELL";
+      var taOnly = activeHits.length === 0 && taHits.length > 0;
+      if (taOnly) taOnlyN++;
+      if (reason === "SHUT-IN ONLY") shutN++; else noCapN++;
+      var props = f.properties || {};
+      var term = opts.leases ? termFlag(props, today) : { past: false, basis: "" };
+      if (term.past) pastN++;
+      var opFlag = bbox ? operatorFlag(prep, geom, bbox, standing) : false;
+      if (opFlag) opN++;
+      var idle = bbox ? idleDetail(prep, geom, bbox, today) : { idle: [], idleCount: 0, longestIdle: null };
+      rows.push({
+        serial: props.nr == null ? "" : String(props.nr),
+        name: props.name == null ? "" : String(props.name),
+        disp: props.disp == null ? "" : String(props.disp),
+        acres: props.acres == null ? "" : props.acres,
+        prdcng: props.prdcng == null ? "" : String(props.prdcng),
+        taOnly: taOnly,
+        reason: reason,
+        pastPrimary: !!term.past,
+        termBasis: term.basis,
+        operatorFlag: opFlag,
+        idle: idle.idle,
+        idleCount: idle.idleCount,
+        longestIdle: idle.longestIdle,
+        feature: f
+      });
+    }
+    rows.sort(function (a, b) {
+      if (opts.leases && a.pastPrimary !== b.pastPrimary) return a.pastPrimary ? -1 : 1;
+      if (a.serial < b.serial) return -1;
+      if (a.serial > b.serial) return 1;
+      return 0;
+    });
+    return {
+      rows: rows,
+      considered: considered,
+      categoryTotal: categoryTotal,
+      excludedDisposition: excludedDisposition,
+      authorizedOnly: !opts.allDispositions,
+      listed: rows.length,
+      taOnly: taOnlyN,
+      shutInOnly: shutN,
+      noCapable: noCapN,
+      pastPrimary: pastN,
+      operatorFlag: opN
+    };
+  }
+
+  function csvEscape(v) {
+    var s = v == null ? "" : String(v);
+    if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function toCsv(rows) {
+    var lines = ["serial,name,disp,acres,prdcng,ta_only,reason,past_primary_term,term_basis,operator_inactive_well_review,idle_api,idle_name,idle_status,last_producing_month,days_idle"];
+    rows.forEach(function (r) {
+      var base = [
+        r.serial, r.name, r.disp, r.acres, r.prdcng, r.taOnly ? "yes" : "no",
+        r.reason, r.pastPrimary ? "yes" : "no", r.termBasis || "", r.operatorFlag ? "yes" : "no"
+      ];
+      if (!r.idle.length) {
+        lines.push(base.concat(["", "", "", "", ""]).map(csvEscape).join(","));
+      } else {
+        r.idle.forEach(function (w) {
+          lines.push(base.concat([w.api, w.name, w.status, w.last, w.days == null ? "" : w.days]).map(csvEscape).join(","));
+        });
+      }
+    });
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  function downloadText(text, filename) {
+    var blob = new Blob([text], { type: "text/csv;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+
+  function clearHighlight() {
+    var m = getMap();
+    if (state.highlight && m) m.removeLayer(state.highlight);
+    state.highlight = null;
+  }
+  function highlightFeature(feature) {
+    var m = getMap();
+    var Lf = getL();
+    if (!m || !Lf || !feature) return;
+    if (!m.getPane("nmNoCapPane")) {
+      m.createPane("nmNoCapPane");
+      m.getPane("nmNoCapPane").style.zIndex = "650";
+      m.getPane("nmNoCapPane").style.pointerEvents = "none";
+    }
+    clearHighlight();
+    state.highlight = Lf.geoJSON(feature, {
+      pane: "nmNoCapPane",
+      style: { color: "#d0006f", weight: 4, opacity: 1, fillColor: "#ff4fa3", fillOpacity: 0.28 }
+    }).addTo(m);
+    try {
+      var b = state.highlight.getBounds();
+      if (b && b.isValid()) m.fitBounds(b, { padding: [28, 28], maxZoom: 14 });
+    } catch (e) {}
+  }
+
+  function el(tag, attrs, text) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === "class") n.className = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    });
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function injectStyle() {
+    if (document.getElementById("nocap-style")) return;
+    var s = document.createElement("style");
+    s.id = "nocap-style";
+    s.textContent =
+      "#nocap-panel{position:fixed;z-index:1200;left:12px;bottom:28px;width:460px;max-width:calc(100vw - 24px);background:#fff;border:1px solid #c9c1b2;border-radius:6px;box-shadow:0 3px 14px #17364a55;font:12px/1.35 system-ui,Segoe UI,sans-serif;color:#1c2830;display:flex;flex-direction:column;max-height:min(68vh,620px)}" +
+      "#nocap-panel .nocap-head{display:flex;align-items:center;gap:6px;cursor:move;user-select:none;touch-action:none;background:#1f4a5e;color:#fff;font:600 12px system-ui;padding:5px 8px;border-radius:6px 6px 0 0}" +
+      "#nocap-panel .nocap-head button{margin-left:auto;cursor:pointer;border:0;background:transparent;color:#fff;font-size:14px;line-height:1}" +
+      "#nocap-panel .nocap-body{padding:8px;overflow:auto}" +
+      "#nocap-panel .nocap-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}" +
+      "#nocap-panel button.nocap-btn{cursor:pointer;border:1px solid #1f4a5e;background:#f4f7f8;color:#1f4a5e;border-radius:4px;padding:4px 7px;font:600 11.5px system-ui}" +
+      "#nocap-panel button:disabled{opacity:.55;cursor:default}" +
+      "#nocap-status{margin:4px 0 6px}" +
+      "#nocap-list{list-style:none;margin:0;padding:0}" +
+      "#nocap-list li{border-top:1px solid #ece7dc;padding:5px 4px}" +
+      "#nocap-list li.nocap-case{cursor:pointer}" +
+      "#nocap-list li.nocap-case:hover{background:#f6f1e7}" +
+      "#nocap-list .nocap-serial{font-weight:700}" +
+      "#nocap-list .nocap-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:8px;background:#f3d7a1;color:#6a4300;font-weight:700;font-size:10.5px}" +
+      "#nocap-list .nocap-bad{background:#f4c7c3;color:#7a1f1f}" +
+      "#nocap-list .nocap-meta{color:#445;margin-top:1px}" +
+      "#nocap-foot{margin-top:8px;color:#445;font-size:11px}" +
+      "#nocap-panel details{margin-top:3px}" +
+      "#nocap-panel table{border-collapse:collapse;width:100%;margin-top:3px}" +
+      "#nocap-panel th,#nocap-panel td{border-top:1px solid #eee;text-align:left;padding:2px 4px;font-weight:400}" +
+      "#nocap-panel th{font-weight:700}" +
+      "#nocap-panel.nocap-standing-wide{width:1000px;max-width:calc(100vw - 24px)}" +
+      "#nocap-list .nocap-standing-scroll{max-width:100%;overflow-x:auto}" +
+      "#nocap-chips{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 6px}" +
+      "#nocap-panel button.nocap-chip{cursor:pointer;border:1px solid #b7c4c8;background:#fff;color:#1f4a5e;border-radius:12px;padding:2px 8px;font:600 11px system-ui}" +
+      "#nocap-panel button.nocap-chip-on{background:#1f4a5e;color:#fff;border-color:#1f4a5e}" +
+      "#nocap-more{margin-top:6px}" +
+      "#nocap-list table.nocap-idle-table td,#nocap-list table.nocap-idle-table th{white-space:nowrap}" +
+      "#nocap-list tr.nocap-case{cursor:pointer}" +
+      "#nocap-list tr.nocap-case:hover{background:#f6f1e7}";
+    document.head.appendChild(s);
+  }
+
+  function makeDraggable(panel, handle) {
+    var drag = null;
+    handle.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest("button")) return;
+      var rect = panel.getBoundingClientRect();
+      drag = { id: e.pointerId, dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+      handle.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    handle.addEventListener("pointermove", function (e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      panel.style.left = Math.max(0, Math.min(window.innerWidth - 40, e.clientX - drag.dx)) + "px";
+      panel.style.top = Math.max(0, Math.min(window.innerHeight - 24, e.clientY - drag.dy)) + "px";
+      panel.style.bottom = "auto";
+    });
+    function end(e) { if (drag && drag.id === e.pointerId) drag = null; }
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
+  function setBusy(busy, text) {
+    var panel = state.panel;
+    if (!panel) return;
+    panel.querySelectorAll("button[data-nocap-run]").forEach(function (b) { b.disabled = busy; });
+    if (text != null) panel.querySelector("#nocap-status").textContent = text;
+  }
+
+  function footerText(prep) {
+    return "Idle-well basis: dataset last full month " + prep.lastFullMonth +
+      ". Days idle are calendar days from the end of each well's last producing month to today. " +
+      (prep.bottomsReady ? "Case tests use each well's surface point or its recorded bottom hole; " +
+        prep.bottomCount.toLocaleString("en-US") + " wells have a usable bottom hole. " : "") +
+      "Operator standing is computed from this map's OCD data under the amended 19.15.5.9(A)(4) inactive-well test (effective September 22, 2026); OCD's records are official. " +
+      "It cannot see agreed compliance orders or final orders (wells under an order do not count against an operator at OCD), injection activity, beneficial-use determinations, every requirement of 19.15.25.8 NMAC, financial-assurance prongs, or case-by-case transport-termination orders. OCD's permitting system is the official record. Data basis: production axis last full month " +
+      prep.lastFullMonth + ".";
+  }
+
+  function renderCaseList(category, result, prep) {
+    var panel = state.panel;
+    clearIdleChrome();
+    var list = panel.querySelector("#nocap-list");
+    list.textContent = "";
+    state.current = { kind: "cases", category: category, rows: result.rows };
+    panel.querySelector("#nocap-csv").disabled = result.rows.length === 0;
+    var label = category === "leases" ? "leases" : category === "cas" ? "CAs" : "PAs";
+    panel.querySelector("#nocap-status").textContent =
+      result.listed + " " + label + " with no actually-producing well (of " + result.considered + " checked). " +
+      (result.authorizedOnly ? "Authorized cases only; " + result.excludedDisposition + " non-Authorized cases excluded. " : "") +
+      "SHUT-IN ONLY: " + result.shutInOnly + ". NO CAPABLE WELL: " + result.noCapable +
+      ". TA-only: " + result.taOnly +
+      (category === "leases" ? ". Past primary term: " + result.pastPrimary + "." : ".");
+    var frag = document.createDocumentFragment();
+    result.rows.forEach(function (row) {
+      var li = el("li", { class: "nocap-case" });
+      var top = el("div");
+      top.appendChild(el("span", { class: "nocap-serial" }, row.serial || "(no serial)"));
+      if (row.name) top.appendChild(document.createTextNode("  " + row.name));
+      top.appendChild(el("span", { class: "nocap-tag" }, row.reason));
+      if (row.taOnly) top.appendChild(el("span", { class: "nocap-tag" }, "TA-only"));
+      if (row.pastPrimary) top.appendChild(el("span", { class: "nocap-tag" }, "PAST PRIMARY TERM · " + row.termBasis));
+      if (row.operatorFlag) top.appendChild(el("span", { class: "nocap-tag nocap-bad" }, "OPERATOR INACTIVE-WELL REVIEW"));
+      li.appendChild(top);
+      li.appendChild(el("div", { class: "nocap-meta" },
+        "Disposition: " + (row.disp || "—") +
+        " · Acres: " + (row.acres === "" ? "—" : row.acres) +
+        " · MLRS: " + (row.prdcng || "—") +
+        " · Idle wells: " + row.idleCount +
+        (row.longestIdle == null ? "" : " · longest idle " + row.longestIdle + " days")));
+      var det = el("details");
+      det.appendChild(el("summary", null, "Idle wells (" + row.idleCount + ")"));
+      det.addEventListener("click", function (e) { e.stopPropagation(); });
+      if (!row.idle.length) det.appendChild(el("div", null, "No idle wells inside this case."));
+      else {
+        var table = el("table");
+        var hr = el("tr");
+        ["API", "Name", "Status", "Last producing month", "Days idle"].forEach(function (h) { hr.appendChild(el("th", null, h)); });
+        table.appendChild(hr);
+        row.idle.forEach(function (w) {
+          var tr = el("tr");
+          [w.api, w.name, w.status, w.last, w.days == null ? "" : String(w.days)].forEach(function (v) { tr.appendChild(el("td", null, v)); });
+          table.appendChild(tr);
+        });
+        det.appendChild(table);
+      }
+      li.appendChild(det);
+      li.addEventListener("click", function () { highlightFeature(row.feature); });
+      frag.appendChild(li);
+    });
+    list.appendChild(frag);
+    panel.querySelector("#nocap-foot").textContent = footerText(prep);
+  }
+
+  function pct(o) { return (o.share * 100).toFixed(1) + "%"; }
+
+  function operatorTable(title, rows) {
+    var wrap = el("div");
+    wrap.appendChild(el("div", { class: "nocap-serial" }, title + " (" + rows.length + ")"));
+    var table = el("table");
+    var hr = el("tr");
+    ["Operator", "Wells operated", "Producing", "Shut-in", "Old: counted (15+ months)", "Old allowance", "Old-rule verdict",
+      "Amended: counted (14+ months)", "Share of all wells", "Amended-rule data screen"].forEach(function (h) {
+      hr.appendChild(el("th", null, h));
+    });
+    table.appendChild(hr);
+    rows.forEach(function (o) {
+      var tr = el("tr");
+      [o.operator, o.wells, o.producing, o.shutin, o.oldAgainst, o.allowance, o.oldVerdict,
+        o.against, pct(o), o.verdict].forEach(function (v) {
+        tr.appendChild(el("td", null, String(v)));
+      });
+      table.appendChild(tr);
+    });
+    var scroll = el("div", { class: "nocap-standing-scroll" });
+    scroll.appendChild(table);
+    wrap.appendChild(scroll);
+    return wrap;
+  }
+
+  function renderStanding(standing, prep) {
+    var panel = state.panel;
+    clearIdleChrome();
+    var list = panel.querySelector("#nocap-list");
+    list.textContent = "";
+    state.current = { kind: "standing", standing: standing };
+    panel.querySelector("#nocap-csv").disabled = false;
+    var sm = standing.summary;
+    panel.querySelector("#nocap-status").textContent =
+      "Old rule (15+ months, allowance table): " + sm.oldBad + " not in good standing; " + sm.oldGood +
+      " in good standing; " + sm.oldWells + " counted wells. " +
+      "Amended rule (14+ months, no numeric allowance): " + standing.bad.length +
+      " operators with one or more counted inactive wells; " + standing.good.length +
+      " operators with none found; " + sm.amendedWells + " counted wells. Operators checked: " + standing.operators + ".";
+    list.appendChild(el("div", { class: "nocap-meta", id: "nocap-standing-note" },
+      "Under 19.15.5.9(A)(4) NMAC as amended September 22, 2026, the operator must currently meet 19.15.25.8 NMAC or be under an agreed compliance or final order with a schedule. " +
+      "The amended figures are a data screen, not an official compliance verdict. Operators are OCD-recorded operators. Share uses all wells operated in this map data, including plugged wells. " +
+      "Counted wells exclude plugged wells and plain Temporary Abandonment; expired Temporary Abandonment counts. " +
+      "The panel does not cross-check OCD's daily Inactive Well List. Computed from data; OCD's records are official."));
+    list.appendChild(operatorTable("Amended rule - has 14-month inactive wells (review)", standing.bad));
+    list.appendChild(operatorTable("Amended rule - no 14-month inactive wells found", standing.good));
+    panel.classList.add("nocap-standing-wide");
+    panel.querySelector("#nocap-foot").textContent = footerText(prep);
+  }
+
+  function standingCsv(standing) {
+    var lines = ["list,operator,wells_operated,producing,shut_in,counted_against_14_months,share_of_all_wells,amended_rule_data_screen,old_counted_against_15_months,old_allowance,old_rule_verdict"];
+    function add(listName, rows) {
+      rows.forEach(function (o) {
+        lines.push([listName, o.operator, o.wells, o.producing, o.shutin, o.against, pct(o), o.verdict, o.oldAgainst, o.allowance, o.oldVerdict].map(csvEscape).join(","));
+      });
+    }
+    add("amended_has_counted_inactive_wells", standing.bad);
+    add("amended_no_counted_inactive_wells_found", standing.good);
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  function yieldPaint() { return new Promise(function (resolve) { setTimeout(resolve, 0); }); }
+
+  async function ensurePrepared() {
+    var wells = await ensureGlobal("NM_WELLS_POINTS", "data/wells-points.js");
+    var idle = await ensureGlobal("NM_IDLE_WELLS", "data/idle-wells.js");
+    if (!state.prep) {
+      state.prep = prepare(wells, idle);
+      state.standing = computeStanding(wells, state.prep);
+    }
+    return state.prep;
+  }
+
+  async function ensureBottomPrepared() {
+    await ensurePrepared();
+    if (state.prep.bottomsReady) return state.prep;
+    if (!state.bottomPromise) {
+      state.bottomPromise = (async function () {
+        var d = root.NM_BOTTOM_HOLES;
+        if (!d) {
+          d = await ensureGlobal("NM_BOTTOM_HOLES", "data/bottom-holes.js");
+        } else if (isCompactBottoms(d)) {
+          // Prefer the more complete dataset and preserve the other map layer's global.
+          var previous = d;
+          var loader = (typeof loadScript === "function") ? loadScript : loadScriptOnce;
+          try {
+            await loader("data/bottom-holes.js");
+            d = root.NM_BOTTOM_HOLES;
+          } finally {
+            root.NM_BOTTOM_HOLES = previous;
+          }
+          if (!d || d === previous || isCompactBottoms(d)) throw new Error("data/bottom-holes.js did not provide bottom-hole data");
+        }
+        state.prep = prepare(state.prep.wells, {
+          wells: state.prep.idleWells,
+          last_full_month: state.prep.lastFullMonth
+        }, d);
+        return state.prep;
+      })();
+    }
+    try { return await state.bottomPromise; }
+    catch (e) { state.bottomPromise = null; throw e; }
+  }
+
+  async function runCategory(category) {
+    setBusy(true, "Working…");
+    await yieldPaint();
+    try {
+      var prep = await ensurePrepared();
+      if (category === "idleRank") {
+        state.idleRank = rankIdleWells(prep.wells, { wells: prep.idleWells }, new Date());
+        var ranked = renderIdleRank(prep, "all", IDLE_PAGE);
+        setBusy(false);
+        return ranked;
+      }
+      if (category === "standing") {
+        renderStanding(state.standing, prep);
+        setBusy(false);
+        return state.standing;
+      }
+      prep = await ensureBottomPrepared();
+      if (category === "pas") {
+        var paData = null;
+        try { paData = await ensureGlobal("NM_PARTICIPATING", "data/participating.js"); }
+        catch (e) { paData = null; }
+        var paFeats = paData && paData.features ? paData.features : [];
+        if (!paFeats.length) {
+          var panel = state.panel;
+          clearIdleChrome();
+          panel.querySelector("#nocap-list").textContent = "";
+          panel.querySelector("#nocap-status").textContent = "0 — this build's data has no participating-area features. A PA data pull is needed.";
+          panel.querySelector("#nocap-csv").disabled = true;
+          state.current = { kind: "cases", category: "pas", rows: [] };
+          setBusy(false);
+          return { listed: 0, considered: 0, taOnly: 0, missing: true, rows: [] };
+        }
+        var paResult = analyzeFeatures(paFeats, prep, state.standing, { leases: false });
+        renderCaseList("pas", paResult, prep);
+        setBusy(false);
+        return paResult;
+      }
+      if (category === "leases") {
+        var leases = await ensureGlobal("NM_LEASES", "data/leases.js");
+        var leaseResult = analyzeFeatures(leases.features || [], prep, state.standing, { leases: true });
+        renderCaseList("leases", leaseResult, prep);
+        setBusy(false);
+        return leaseResult;
+      }
+      var agreements = await ensureGlobal("NM_AGREEMENTS", "data/agreements.js");
+      var caResult = analyzeFeatures(agreements.features || [], prep, state.standing, { predicate: isCA, leases: false });
+      renderCaseList("cas", caResult, prep);
+      setBusy(false);
+      return caResult;
+    } catch (err) {
+      setBusy(false, "Could not run the check: " + (err && err.message ? err.message : err));
+      throw err;
+    }
+  }
+
+  function statusBucket(status) {
+    var s = String(status || "");
+    if (s === "Active") return "active";
+    if (s === "Temporary Abandonment") return "ta";
+    if (s === "Temporary Abandonment (expired)") return "ta-expired";
+    if (s.indexOf("Plugged") !== -1) return "plugged";
+    return "other";
+  }
+
+  function rankIdleWells(wells, idleSrc, today) {
+    var idleWells = (idleSrc && idleSrc.wells) || {};
+    var byApi = new Map();
+    for (var i = 0; i < wells.length; i++) {
+      var w = wells[i];
+      byApi.set(digits(w[2]), w);
+    }
+    var rows = [];
+    Object.keys(idleWells).forEach(function (api) {
+      var rec = idleWells[api] || {};
+      var key = digits(api);
+      var pt = byApi.get(key);
+      var status = pt ? (pt[5] == null ? "" : String(pt[5])) : (rec.status == null ? "" : String(rec.status));
+      var county = rec.county || (pt && pt[7] != null ? String(pt[7]) : "");
+      var lng = pt ? Number(pt[0]) : NaN;
+      var lat = pt ? Number(pt[1]) : NaN;
+      rows.push({
+        api: key,
+        name: pt && pt[3] != null ? String(pt[3]) : "",
+        operator: pt ? recordedOperator(pt) : "",
+        status: status,
+        county: county,
+        last: rec.last || "",
+        months: rec.months == null ? "" : rec.months,
+        days: daysIdle(rec.last, today),
+        lng: isFinite(lng) ? lng : null,
+        lat: isFinite(lat) ? lat : null,
+        matched: !!pt,
+        bucket: statusBucket(status)
+      });
+    });
+    rows.sort(function (a, b) {
+      var da = a.days == null ? -1 : a.days;
+      var db = b.days == null ? -1 : b.days;
+      if (db !== da) return db - da;
+      if (a.api < b.api) return -1;
+      if (a.api > b.api) return 1;
+      return 0;
+    });
+    rows.forEach(function (row, i) { row.rank = i + 1; });
+    return rows;
+  }
+
+  function filterIdleRank(rows, bucket) {
+    if (!bucket || bucket === "all") return rows.slice();
+    return rows.filter(function (r) { return r.bucket === bucket; });
+  }
+
+  function idleRankCsv(rows) {
+    var lines = ["rank,api,well_name,operator,status,county,last_producing_month,months_idle,days_idle"];
+    rows.forEach(function (r) {
+      lines.push([
+        r.rank, r.api, r.name, r.operator, r.status, r.county, r.last, r.months,
+        r.days == null ? "" : r.days
+      ].map(csvEscape).join(","));
+    });
+    return lines.join("\n");
+  }
+
+  function highlightWell(row) {
+    var m = getMap();
+    var Lf = getL();
+    if (!m || !Lf || !row || row.lat == null || row.lng == null) return;
+    if (!m.getPane("nmNoCapPane")) {
+      m.createPane("nmNoCapPane");
+      m.getPane("nmNoCapPane").style.zIndex = "650";
+      m.getPane("nmNoCapPane").style.pointerEvents = "none";
+    }
+    clearHighlight();
+    state.highlight = Lf.circleMarker([row.lat, row.lng], {
+      pane: "nmNoCapPane",
+      radius: 11,
+      color: "#d0006f",
+      weight: 4,
+      opacity: 1,
+      fillColor: "#ff4fa3",
+      fillOpacity: 0.55
+    }).addTo(m);
+    try { m.setView([row.lat, row.lng], Math.max(m.getZoom() || 0, 14)); } catch (e) {}
+  }
+
+  function clearIdleChrome() {
+    var panel = state.panel;
+    if (!panel) return;
+    panel.classList.remove("nocap-standing-wide");
+    var chips = panel.querySelector("#nocap-chips");
+    if (chips) chips.textContent = "";
+    var more = panel.querySelector("#nocap-more");
+    if (more) more.hidden = true;
+  }
+
+  var IDLE_PAGE = 500;
+  var IDLE_CHIPS = [
+    ["all", "All"],
+    ["active", "Active"],
+    ["ta", "Temporary Abandonment"],
+    ["ta-expired", "TA expired"],
+    ["plugged", "Plugged"],
+    ["other", "other"]
+  ];
+
+  function idleCounts(rows) {
+    var c = { all: rows.length, active: 0, ta: 0, "ta-expired": 0, plugged: 0, other: 0 };
+    rows.forEach(function (r) { c[r.bucket] = (c[r.bucket] || 0) + 1; });
+    return c;
+  }
+
+  function renderIdleRank(prep, bucket, shown) {
+    var panel = state.panel;
+    var list = panel.querySelector("#nocap-list");
+    var chips = panel.querySelector("#nocap-chips");
+    var more = panel.querySelector("#nocap-more");
+    bucket = bucket || "all";
+    if (!state.idleRank) state.idleRank = rankIdleWells(prep.wells, { wells: prep.idleWells }, new Date());
+    var all = state.idleRank;
+    var filtered = filterIdleRank(all, bucket);
+    shown = Math.min(filtered.length, shown || IDLE_PAGE);
+    state.current = { kind: "idleRank", bucket: bucket, rows: filtered, shown: shown, all: all };
+    panel.querySelector("#nocap-csv").disabled = filtered.length === 0;
+    var counts = idleCounts(all);
+    var longest = all.length ? all[0] : null;
+    panel.querySelector("#nocap-status").textContent =
+      filtered.length.toLocaleString("en-US") + " idle wells" +
+      (bucket === "all" ? "" : " in this status filter") +
+      " of " + all.length.toLocaleString("en-US") +
+      ", longest idle first" +
+      (longest && longest.days != null ? ". Most idle: " + longest.days.toLocaleString("en-US") + " days, last produced " + longest.last + "." : ".");
+
+    chips.textContent = "";
+    IDLE_CHIPS.forEach(function (pair) {
+      var b = el("button", {
+        type: "button",
+        class: "nocap-chip" + (pair[0] === bucket ? " nocap-chip-on" : ""),
+        "data-nocap-chip": pair[0]
+      }, pair[1] + " (" + counts[pair[0]].toLocaleString("en-US") + ")");
+      b.addEventListener("click", function () { renderIdleRank(prep, pair[0], IDLE_PAGE); });
+      chips.appendChild(b);
+    });
+
+    list.textContent = "";
+    var table = el("table", { class: "nocap-idle-table" });
+    var hr = el("tr");
+    ["Rank", "API", "Well name", "Operator", "Status", "County", "Last producing month", "Days idle"].forEach(function (h) {
+      hr.appendChild(el("th", null, h));
+    });
+    table.appendChild(hr);
+    var tbody = el("tbody");
+    table.appendChild(tbody);
+    function addRows(from, to) {
+      for (var i = from; i < to; i++) {
+        var row = filtered[i];
+        var tr = el("tr", { class: "nocap-case" });
+        [row.rank, row.api, row.name, row.operator, row.status, row.county, row.last, row.days == null ? "" : row.days].forEach(function (v) {
+          tr.appendChild(el("td", null, String(v)));
+        });
+        (function (picked) {
+          tr.addEventListener("click", function () { highlightWell(picked); });
+        })(row);
+        tbody.appendChild(tr);
+      }
+    }
+    addRows(0, shown);
+    list.appendChild(table);
+
+    function syncMore() {
+      if (shown >= filtered.length) {
+        more.hidden = true;
+        more.textContent = "";
+      } else {
+        more.hidden = false;
+        more.textContent = "Show more (showing " + shown.toLocaleString("en-US") + " of " + filtered.length.toLocaleString("en-US") + ")";
+      }
+    }
+    more.onclick = function () {
+      var next = Math.min(filtered.length, shown + IDLE_PAGE);
+      addRows(shown, next);
+      shown = next;
+      state.current.shown = shown;
+      syncMore();
+    };
+    syncMore();
+    panel.querySelector("#nocap-foot").textContent = footerText(prep);
+    return { all: all, filtered: filtered, shown: shown, counts: counts };
+  }
+
+  function mount() {
+    if (state.panel) return state.panel;
+    injectStyle();
+    var panel = el("div", { id: "nocap-panel" });
+    var head = el("div", { class: "nocap-head" });
+    head.appendChild(el("span", null, "No producing-capable well"));
+    var close = el("button", { type: "button", title: "Hide panel" }, "×");
+    close.addEventListener("click", function () { panel.style.display = "none"; });
+    head.appendChild(close);
+    panel.appendChild(head);
+    var body = el("div", { class: "nocap-body" });
+    var actions = el("div", { class: "nocap-actions" });
+    [
+      ["leases", "Leases — no capable well"],
+      ["cas", "CAs — no capable well"],
+      ["pas", "PAs — no capable well"],
+      ["standing", "Operator standing"],
+      ["idleRank", "Idle wells - ranked"]
+    ].forEach(function (pair) {
+      var b = el("button", { type: "button", class: "nocap-btn", "data-nocap-run": pair[0] }, pair[1]);
+      b.addEventListener("click", function () { runCategory(pair[0]); });
+      actions.appendChild(b);
+    });
+    var csv = el("button", { type: "button", class: "nocap-btn", id: "nocap-csv" }, "Download CSV");
+    csv.disabled = true;
+    csv.addEventListener("click", function () {
+      if (!state.current) return;
+      if (state.current.kind === "standing") downloadText(standingCsv(state.current.standing), "operator-standing.csv");
+      else if (state.current.kind === "idleRank") downloadText(idleRankCsv(state.current.rows), "idle-wells-ranked.csv");
+      else if (state.current.rows && state.current.rows.length) downloadText(toCsv(state.current.rows), "no-capable-well-" + state.current.category + ".csv");
+    });
+    actions.appendChild(csv);
+    body.appendChild(actions);
+    body.appendChild(el("div", { id: "nocap-status" }, "Choose a category. The check uses well status and idle-well data, not the layers that are switched on."));
+    body.appendChild(el("div", { id: "nocap-chips" }));
+    body.appendChild(el("ul", { id: "nocap-list" }));
+    var more = el("button", { type: "button", class: "nocap-btn", id: "nocap-more" }, "Show more");
+    more.hidden = true;
+    body.appendChild(more);
+    body.appendChild(el("div", { id: "nocap-foot" }));
+    panel.appendChild(body);
+    document.body.appendChild(panel);
+    makeDraggable(panel, head);
+    state.panel = panel;
+    return panel;
+  }
+
+  root.NMNoCapableWell = {
+    mount: mount,
+    run: runCategory,
+    analyzeFeatures: analyzeFeatures,
+    prepare: prepare,
+    computeStanding: computeStanding,
+    isAuthorized: isAuthorized,
+    geometryContains: geometryContains,
+    daysIdle: daysIdle,
+    rankIdleWells: rankIdleWells,
+    filterIdleRank: filterIdleRank,
+    idleRankCsv: idleRankCsv,
+    statusBucket: statusBucket,
+    termFlag: termFlag,
+    isCA: isCA,
+    toCsv: toCsv,
+    state: state
+  };
+
+  function boot() { mount(); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})(typeof window !== "undefined" ? window : globalThis);
