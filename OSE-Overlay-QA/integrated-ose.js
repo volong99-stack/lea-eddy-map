@@ -1,4 +1,4 @@
-﻿(()=>{'use strict';
+(()=>{'use strict';
 window.NMOSEIntegrated={mount({map,panel,L,report,onOverlay,registerPicker,loadScript,onInvalidate=()=>{}}){
 const title='OSE diversions', pane='nmose-integrated-pane',group=L.layerGroup();
 const elem=(t,s)=>{const n=document.createElement(t);if(s)n.textContent=s;return n};
@@ -60,8 +60,21 @@ exportButton.addEventListener('click',()=>{
  const quote=v=>{let s=String(v??'');if(typeof v!=='number'&&/^[\s\u0000-\u001f]*[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
  const csv='\ufeff'+[fields.join(','),...shown.map(r=>fields.map(k=>quote(r[k])).join(','))].join('\r\n')+'\r\n';
  const href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=elem('a');
- const dates=new Set(shown.map(r=>{const d=new Date(r.dump_date);return isNaN(d)?'':d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}).filter(Boolean));
- const stamp=dates.size===1?[...dates][0]+'-':'';
+ const calendar=v=>{
+  if(v==null)return '';
+  const s=String(v).trim();
+  if(!s)return '';
+  let y,mo,d,m;
+  if((m=s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/))){y=+m[1];mo=+m[2];d=+m[3];}
+  else if((m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:$|\s)/))){mo=+m[1];d=+m[2];y=+m[3];}
+  else return '';
+  const dt=new Date(Date.UTC(y,mo-1,d));
+  if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==mo-1||dt.getUTCDate()!==d)return '';
+  return String(y).padStart(4,'0')+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+ };
+ let stamp='';
+ if(shown.length){const first=calendar(shown[0].dump_date);if(first&&shown.every(r=>calendar(r.dump_date)===first))stamp=first+'-';}
+
  a.href=href;a.download='nm-ose-pod-'+stamp+'filtered-'+shown.length+'.csv';
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
 });
