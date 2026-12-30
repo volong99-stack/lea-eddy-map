@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -264,6 +264,13 @@
     <label class="row"><input type="checkbox" id="lyLocatable"> Locatable plans of operations</label>
     <label class="row" title="NM State Land Office active oil &amp; gas leases, Lea + Eddy (4,163 leases; SLO ArcGIS Hub bulk download, Dec 20, 2026). Blue outlines with a light fill. Loads the first time it is switched on."><input type="checkbox" id="lyStateLeases"> State leases (NM SLO)</label>
     <div id="stateLeasesNote" class="muted" style="font-size:11px;margin:0 0 4px 22px" hidden></div>
+    <label class="row" title="OCD spacing units and project areas drawn from BLM CadNSDI government lots and quarter-quarters. Loads the first time it is switched on."><input type="checkbox" id="lySpacingUnits"> Spacing units (OCD)</label>
+    <div id="spacingUnitsControls" class="muted" style="font-size:11px;margin:0 0 4px 22px" hidden>
+      <div id="spacingUnitsNote"></div>
+      <input type="search" id="spacingUnitsSearch" placeholder="Unit ID, API, or T / R / section" aria-label="Search spacing units by unit ID, API, or township, range and section" autocomplete="off" style="width:95%;margin-top:3px">
+      <div id="spacingUnitsResults"></div>
+      <div id="spacingUnitsSelection" style="margin-top:3px;overflow-wrap:anywhere"></div>
+    </div>
     <label class="row"><input type="checkbox" id="lyCounty" checked> County boundaries</label>
     <label class="row" title="Text labels only: section numbers (section grid) and T##S R##E township labels. Drawn above the grid fills, below well markers; clicks pass through."><input type="checkbox" id="lyPlssLabels" checked> PLSS labels (Township / Range / Section)</label>
     <label style="display:none" class="row" title="Off hides only the filled faces of the Reference 3D geology surface layer; markers, paths and contour lines stay."><input type="checkbox" id="lyFaces" checked> Faces (Reference 3D geology + reported-top extension)</label>
@@ -283,7 +290,7 @@
     <button type="button" id="areaCounty" class="area-action" disabled>Select a county above to analyze it</button>
     <label class="muted">OCD well status (counts by county)</label>
     <select id="fStatus"><option value="">Any status</option></select>
-    <label class="row"><input type="checkbox" id="fIdle"> Idle wells — not producing &gt; 3 consecutive months</label>
+    <label class="row"><input type="checkbox" id="fIdle"> Idle wells — no oil or gas for &gt; 3 months, excluding injection and disposal wells</label>
     <label class="muted">Idle duration (consecutive months with no oil or gas, GO-TECH)</label>
     <select id="fIdleBand">
       <option value="">All idle (&gt; 3 months)</option>
@@ -358,6 +365,7 @@
 
   </div>
   <div id="map"></div>
+  <button type="button" hidden id="nocap-display" role="switch" aria-checked="false" aria-label="No producing" aria-controls="nocap-panel">No producing</button>
 </div>
 
 <!-- core data (local .js globals — works from file://) -->
@@ -1063,9 +1071,10 @@ let duplicateOfficialAPIs=new Set();
 let idleData=null, idleMap=null, idleRequest=null;
 async function ensureIdle(){
   if(idleMap) return;
-  try{ if(!window.NM_IDLE_WELLS) await (idleRequest??=loadScript("data/idle-wells.js"));
+  try{ if(!window.NM_IDLE_WELLS) await (idleRequest??=loadScript("data/idle-wells.js?v=20261230-IS"));
        idleData = window.NM_IDLE_WELLS || null;
-       idleMap = (idleData||{}).wells || {}; }
+       await ensureWellsPts();
+       idleMap = NMNoCapableWell.mapIdle(window.NM_WELLS_POINTS, idleData); }
   catch(e){ idleMap = {}; }
 }
 // Operator names are consolidated by operator-links.js; the recorded name is appended when it differs.
@@ -1076,7 +1085,7 @@ function wellPopupHTML(p){
     `<b>OCD status: ${p[5]||"—"}</b> · Type: ${p[4]||"—"}<br>`+
     `Operator: ${opNote(p[6],opRecorded(p))||"—"}<br>County: ${p[7]||"—"} · ULSTR: ${p[8]||"—"}<br>`;
   const rec = idleMap && idleMap[(p[2]||"").replace(/-/g,"")];
-  if(rec) h += `<b>Idle:</b> no oil or gas for <b>${rec.months} consecutive months</b>; last produced ${rec.last} (GO-TECH).<br>`;
+  if(rec) h += `<b>Idle · ${rec.well_kind}</b> — no oil or gas for <b>${rec.months} consecutive months</b>; last produced ${rec.last} (GO-TECH).<br>`;
   h += `<span class="muted">Production recency (GO-TECH) is in the Detail panel.</span>`;
   return h;
 }
@@ -1310,7 +1319,7 @@ async function toggleWells(on){
   window.NMClickPanelUI?.refresh();
   queueLayerRefresh();
   $("idleCount").textContent = idleOn
-    ? `${fmt(shown)} idle wells on the map — no oil or gas for > 3 consecutive months (GO-TECH through 2026-10).`
+    ? `${fmt(shown)} idle wells on the map (injection and disposal excluded) — no oil or gas for > 3 consecutive months (GO-TECH through 2026-10).`
     : "";
   $("spudCount").textContent = spudWin
     ? `${fmt(shown)} wells on the map spudded in the last ${spudWin==="90"?"90 days":"12 months"} (OCD spud dates as of ${SPUD_ASOF}).`
@@ -1424,7 +1433,7 @@ async function showWell(api,fromRank=false,preferredPhase=null,exactPoint=null){
     ${w.oil12!=null? `<tr><td>Last-12-months oil</td><td>${fmt(w.oil12)} bbl</td></tr>
     <tr><td>Last-12-months gas</td><td>${fmt(w.gas12)} Mcf</td></tr>`:""}
     <tr><td>Production span</td><td>${w.first_ym} → ${w.last_ym}</td></tr></table>
-    ${idleRec? `<div class="note"><b>Idle well:</b> GO-TECH shows no oil or gas for ${idleRec.months} consecutive months through the end of the record (last full month 2026-10) — it is not producing currently. The “last-12-months” figures above are the trailing 12 months of the dataset; the idle rows show the 12 months before it stopped.</div>`:""}
+    ${idleRec? `<div class="note"><b>Idle · ${idleRec.well_kind}</b> — GO-TECH shows no oil or gas for ${idleRec.months} consecutive months through the end of the record (last full month 2026-10) — it is not producing currently. The “last-12-months” figures above are the trailing 12 months of the dataset; the idle rows show the 12 months before it stopped.</div>`:""}
     ${stale? `<div class="note"><b>Read:</b> OCD lists this well as Active, but GO-TECH shows no production since ${w.last_ym} — treat the official status with caution.</div>`:""}
     <span class="muted">The separately sourced decline panel shows qualified monthly observations, or no fit when support is insufficient.</span>`;
   nmAppendPermitDate($("detail").querySelector("table"),p);
@@ -2755,6 +2764,8 @@ window.nmShowPoint=function(){};
 <script src="show-coordinates.js"></script>
 <script src="well-search.js"></script>
 <script>window.NMReferenceStage=window.NMReferenceStage||{wellStatus:async()=>null,geoPoints:()=>[],at:()=>[]};</script>
-<script src="no-capable-well.js"></script>
+<script src="no-capable-well.js?v=20261230-IS"></script>
+<script src="spacing-units-layer.js"></script>
+<script>window.NMSpacingUnitsUI=window.NMSpacingUnits.mount({map});</script>
 </body>
 </html>

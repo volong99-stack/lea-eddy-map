@@ -1,0 +1,1058 @@
+{
+ "producingSince": "2026-08",
+ "pools": {
+  "1143": {
+   "formations": [
+    {
+     "f": "PENNSYLVANIAN"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "ALLISON PENN. (LEA)(DO NOT USE!)",
+   "basis": "pool.xml"
+  },
+  "13680": {
+   "formations": [
+    {
+     "f": "MISSISSIPPIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "CROSSROADS;MISSISSIPPIAN",
+   "basis": "pool.xml"
+  },
+  "27775": {
+   "formations": [
+    {
+     "f": "MISSISSIPPIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "GLADIOLA;MISSISSIPPIAN, SOUTHWEST",
+   "basis": "pool.xml"
+  },
+  "29310": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "ok",
+   "name": "GREENWOOD;STRAWN",
+   "basis": "pool.xml"
+  },
+  "40710": {
+   "formations": [
+    {
+     "f": "UPPER PENNSYLVANIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "LOVINGTON;UPPER PENN",
+   "basis": "pool.xml"
+  },
+  "43320": {
+   "formations": [
+    {
+     "f": "GRAYBURG"
+    },
+    {
+     "f": "SAN ANDRES"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "MALJAMAR GB SA (DO NOT USE)",
+   "basis": "pool.xml"
+  },
+  "56430": {
+   "formations": [
+    {
+     "f": "YATES"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "SHUGART YATES (DO NOT USE)",
+   "basis": "pool.xml"
+  },
+  "58200": {
+   "formations": [
+    {
+     "f": "ABO"
+    }
+   ],
+   "status": "ok",
+   "name": "TEAGUE;ABO, NORTH",
+   "basis": "pool.xml"
+  },
+  "61950": {
+   "formations": [
+    {
+     "f": "CISCO"
+    }
+   ],
+   "status": "ok",
+   "name": "VACUUM;CISCO",
+   "basis": "pool.xml"
+  },
+  "62453": {
+   "formations": [
+    {
+     "f": "PENNSYLVANIAN"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "VADA PENN. (LEA) (DO NOT USE)",
+   "basis": "pool.xml"
+  },
+  "62940": {
+   "formations": [
+    {
+     "f": "ABO"
+    }
+   ],
+   "status": "ok",
+   "name": "WARREN;ABO, WEST",
+   "basis": "pool.xml"
+  },
+  "63120": {
+   "formations": [
+    {
+     "f": "DRINKARD"
+    }
+   ],
+   "status": "ok",
+   "name": "WARREN;DRINKARD, EAST",
+   "basis": "pool.xml"
+  },
+  "72643": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "ok",
+   "name": "BOOTLEG RIDGE;ATOKA (GAS)",
+   "basis": "pool.xml"
+  },
+  "75800": {
+   "formations": [
+    {
+     "f": "ELLENBURGER"
+    }
+   ],
+   "status": "ok",
+   "name": "CUSTER;ELLENBURGER (GAS)",
+   "basis": "pool.xml"
+  },
+  "77193": {
+   "formations": [
+    {
+     "f": "UPPER PENNSYLVANIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "FRONTIER HILLS;UPPER PENN (GAS)",
+   "basis": "pool.xml"
+  },
+  "77710": {
+   "formations": [
+    {
+     "f": "WOLFCAMP"
+    }
+   ],
+   "status": "ok",
+   "name": "GRAMA RIDGE;WOLFCAMP (GAS)",
+   "basis": "pool.xml"
+  },
+  "80740": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "ok",
+   "name": "LUSK;ATOKA (GAS)",
+   "basis": "pool.xml"
+  },
+  "84413": {
+   "formations": [
+    {
+     "f": "UPPER PENNSYLVANIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "SALADAR;UPPER PENN (GAS)",
+   "basis": "pool.xml"
+  },
+  "8551": {
+   "formations": [
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "CAPROCK QUEEN (CHAVES) DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "86050": {
+   "formations": [
+    {
+     "f": "MORROW"
+    }
+   ],
+   "status": "ok",
+   "name": "TEAS;MORROW, WEST (GAS)",
+   "basis": "pool.xml"
+  },
+  "87570": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "ok",
+   "name": "WINCHESTER;ATOKA (GAS)",
+   "basis": "pool.xml"
+  },
+  "96048": {
+   "formations": [
+    {
+     "f": "ABO"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;ABO (GAS) DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96049": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;ATOKA DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96058": {
+   "formations": [
+    {
+     "f": "CISCO"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;CISCO (GAS)DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96059": {
+   "formations": [
+    {
+     "f": "CISCO"
+    },
+    {
+     "f": "CANYON"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;CISCO-CANYON(GAS)DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96060": {
+   "formations": [
+    {
+     "f": "DELAWARE"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;DELAWARE (GAS)DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96061": {
+   "formations": [
+    {
+     "f": "DEVONIAN"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;DEVONIAN (GAS)DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96066": {
+   "formations": [
+    {
+     "f": "GRAYBURG"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;GRAYBURG (GAS)DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96074": {
+   "formations": [
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WILDCAT;QUEEN (GAS)DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96077": {
+   "formations": [
+    {
+     "f": "SAN ANDRES"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;SAN ANDRES DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96081": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;STRAWN DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96085": {
+   "formations": [
+    {
+     "f": "WOLFCAMP"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;WOLFCAMP DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96086": {
+   "formations": [
+    {
+     "f": "WOLFCAMP"
+    }
+   ],
+   "status": "retired (DO NOT USE)",
+   "name": "WC;WOLFCAMP (GAS)DO NOT USE",
+   "basis": "pool.xml"
+  },
+  "96247": {
+   "formations": [
+    {
+     "f": "GLORIETA"
+    }
+   ],
+   "status": "ok",
+   "name": "WARREN;GLORIETA",
+   "basis": "pool.xml"
+  },
+  "96461": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "ok",
+   "name": "HG; ATOKA",
+   "basis": "pool.xml"
+  },
+  "96567": {
+   "formations": [
+    {
+     "f": "DEVONIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "CHISUM;DEVONIAN, NORTHEAST",
+   "basis": "pool.xml"
+  },
+  "96573": {
+   "formations": [
+    {
+     "f": "CHESTER"
+    }
+   ],
+   "status": "ok",
+   "name": "SAND TANK; CHESTER",
+   "basis": "pool.xml"
+  },
+  "96701": {
+   "formations": [
+    {
+     "f": "UPPER PENNSYLVANIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "ROSS RANCH; UPPER PENN.GAS",
+   "basis": "pool.xml"
+  },
+  "96801": {
+   "formations": [
+    {
+     "f": "SAN ANDRES"
+    }
+   ],
+   "status": "ok",
+   "name": "CARY;SAN ANDRES (GAS)",
+   "basis": "pool.xml"
+  },
+  "96845": {
+   "formations": [
+    {
+     "f": "CHESTER"
+    }
+   ],
+   "status": "ok",
+   "name": "LOCO HILLS; CHESTER GAS",
+   "basis": "pool.xml"
+  },
+  "96850": {
+   "formations": [
+    {
+     "f": "ABO"
+    }
+   ],
+   "status": "ok",
+   "name": "WANTZ;ABO, WEST",
+   "basis": "pool.xml"
+  },
+  "97028": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "ok",
+   "name": "EIGHT MILE DRAW;ATOKA, NW (GAS)",
+   "basis": "pool.xml"
+  },
+  "97122": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "ok",
+   "name": "STRYCNINE DRAW; STRAWN (G)",
+   "basis": "pool.xml"
+  },
+  "97133": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "ok",
+   "name": "CORBIN;STRAWN (GAS)",
+   "basis": "pool.xml"
+  },
+  "97215": {
+   "formations": [
+    {
+     "f": "MISSISSIPPIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "BIG DOG;MISS, NORTHWEST (GAS)",
+   "basis": "pool.xml"
+  },
+  "97275": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "ok",
+   "name": "JAHIE LAKE; ATOKA GAS",
+   "basis": "pool.xml"
+  },
+  "97287": {
+   "formations": [
+    {
+     "f": "UPPER PENNSYLVANIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "DOG CANYON DRAW; UPPER PENN.",
+   "basis": "pool.xml"
+  },
+  "97300": {
+   "formations": [
+    {
+     "f": "UPPER PENNSYLVANIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "MORTON;UPPER PENNSYLVANNIAN, SOUTH",
+   "basis": "pool.xml"
+  },
+  "97359": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "ok",
+   "name": "SALT LAKE;STRAWN, WEST (GAS)",
+   "basis": "pool.xml"
+  },
+  "97398": {
+   "formations": [
+    {
+     "f": "ATOKA"
+    }
+   ],
+   "status": "ok",
+   "name": "WC HESS HILLS; ATOKA (G)",
+   "basis": "pool.xml"
+  },
+  "97407": {
+   "formations": [
+    {
+     "f": "AUSTIN"
+    }
+   ],
+   "status": "ok",
+   "name": "X-4 RANCH;AUSTIN (GAS)",
+   "basis": "pool.xml"
+  },
+  "97526": {
+   "formations": [
+    {
+     "f": "CHESTER"
+    }
+   ],
+   "status": "ok",
+   "name": "BEAR GRASS DRAW;CHESTER",
+   "basis": "pool.xml"
+  },
+  "97631": {
+   "formations": [
+    {
+     "f": "WOLFCAMP"
+    }
+   ],
+   "status": "ok",
+   "name": "WALNUT CREEK;WOLFCAMP (G)",
+   "basis": "pool.xml"
+  },
+  "97634": {
+   "formations": [
+    {
+     "f": "WOLFCAMP"
+    }
+   ],
+   "status": "ok",
+   "name": "KAMMERER TANKS;WOLFCAMP (GAS)",
+   "basis": "pool.xml"
+  },
+  "97694": {
+   "formations": [
+    {
+     "f": "SAN ANDRES"
+    }
+   ],
+   "status": "ok",
+   "name": "HOUSE;SAN ANDRES, SOUTHEAST",
+   "basis": "pool.xml"
+  },
+  "97699": {
+   "formations": [
+    {
+     "f": "DELAWARE"
+    },
+    {
+     "f": "BONE SPRING"
+    }
+   ],
+   "status": "ok",
+   "name": "SWD;DEL-BS-TU-DR REEF",
+   "basis": "pool.xml"
+  },
+  "97732": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "ok",
+   "name": "WILDCAT S253423H;STRAWN (GAS)",
+   "basis": "pool.xml"
+  },
+  "97747": {
+   "formations": [
+    {
+     "f": "DELAWARE"
+    }
+   ],
+   "status": "ok",
+   "name": "WILDCAT S193119F;DELAWARE",
+   "basis": "pool.xml"
+  },
+  "97773": {
+   "formations": [
+    {
+     "f": "DRINKARD"
+    }
+   ],
+   "status": "ok",
+   "name": "WILDCAT G-03 S203601A;DRINKARD",
+   "basis": "pool.xml"
+  },
+  "97820": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "ok",
+   "name": "WILDCAT;STRAWN (GAS)",
+   "basis": "pool.xml"
+  },
+  "98100": {
+   "formations": [
+    {
+     "f": "DEVONIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-06 S243805C;DEVONIAN",
+   "basis": "pool.xml"
+  },
+  "98112": {
+   "formations": [
+    {
+     "f": "SEVEN RIVERS"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-015 G-01 S163132I;SEVEN RIVERS",
+   "basis": "pool.xml"
+  },
+  "98168": {
+   "formations": [
+    {
+     "f": "DEVONIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-04 S223720I;DEVONIAN",
+   "basis": "pool.xml"
+  },
+  "98169": {
+   "formations": [
+    {
+     "f": "PADDOCK"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-02 S193833A;PADDOCK",
+   "basis": "pool.xml"
+  },
+  "98221": {
+   "formations": [
+    {
+     "f": "STRAWN"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-015 S242536I;STRAWN (GAS)",
+   "basis": "pool.xml"
+  },
+  "98224": {
+   "formations": [
+    {
+     "f": "UPPER PENNSYLVANIAN"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-015 S242607G;UPPER PENN (GAS)",
+   "basis": "pool.xml"
+  },
+  "98303": {
+   "formations": [
+    {
+     "f": "GLORIETA"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-02 S123822J;GLORIETA",
+   "basis": "pool.xml"
+  },
+  "98364": {
+   "formations": [
+    {
+     "f": "GLORIETA"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-01 S253726K;GLORIETA",
+   "basis": "pool.xml"
+  },
+  "98365": {
+   "formations": [
+    {
+     "f": "PADDOCK"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-02 S203825J;PADDOCK",
+   "basis": "pool.xml"
+  },
+  "98381": {
+   "formations": [
+    {
+     "f": "SAN ANDRES"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-01 S113509E;SAN ANDRES",
+   "basis": "pool.xml"
+  },
+  "98389": {
+   "formations": [
+    {
+     "f": "PADDOCK"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-03 S183636H;PADDOCK",
+   "basis": "pool.xml"
+  },
+  "98405": {
+   "formations": [
+    {
+     "f": "PADDOCK"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G03 S173423G; PADDOCK",
+   "basis": "pool.xml"
+  },
+  "98411": {
+   "formations": [
+    {
+     "f": "GLORIETA"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-02 S233716K;GLORIETA",
+   "basis": "pool.xml"
+  },
+  "98421": {
+   "formations": [
+    {
+     "f": "YATES"
+    }
+   ],
+   "status": "ok",
+   "name": "WC-025 G-01 S183207H; YATES",
+   "basis": "pool.xml"
+  }
+ },
+ "caseForms": {
+  "NMNM105317780": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT GAS POOL"
+  },
+  "NMNM105318072": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT GAS POOL"
+  },
+  "NMNM105470363": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT GAS POOL"
+  },
+  "NMNM105314580": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT GAS POOL"
+  },
+  "NMNM105318311": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT GAS POOL"
+  },
+  "NMNM105443062": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT GAS POOL"
+  },
+  "NMNM105465263": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "TANSILL"
+    },
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "ALL FORM.(JALMAT GAS"
+  },
+  "NMNM105504478": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "TANSILL"
+    },
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "JALMAT GAS POOL"
+  },
+  "NMNM105312651": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "TANSILL"
+    },
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "JALMAT GAS POOL"
+  },
+  "NMNM105465745": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT FORMATION"
+  },
+  "NMNM105470185": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "EUMONT"
+  },
+  "NMNM105476693": {
+   "kind": "named",
+   "formations": [
+    {
+     "f": "YATES"
+    },
+    {
+     "f": "SEVEN RIVERS"
+    },
+    {
+     "f": "QUEEN"
+    }
+   ],
+   "excluded": [],
+   "all": false,
+   "raw": "INIT. EUMONT"
+  }
+ },
+ "conflicts": {
+  "NMNM105782243": [
+   "3002546127"
+  ],
+  "NMNM106319424": [
+   "3002551724"
+  ],
+  "NMNM106391820": [
+   "3001543753"
+  ],
+  "NMNM106391822": [
+   "3001543753"
+  ],
+  "NMNM106753550": [
+   "3002542744"
+  ],
+  "NMNM105305009": [
+   "3001542752"
+  ],
+  "NMNM105737613": [
+   "3002546484"
+  ],
+  "NMNM105723842": [
+   "3002543342"
+  ],
+  "NMNM105470561": [
+   "3001521781"
+  ]
+ },
+ "onrrEnd": {},
+ "setAside": {
+  "NMNM106743159": "BLM's extract shows an end date on or before the effective date, and BLM's Serial Register Page shows no end date (checked Dec 29, 2026).",
+  "NMNM106743161": "BLM's extract shows an end date on or before the effective date, and BLM's Serial Register Page shows no end date (checked Dec 29, 2026).",
+  "NMNM106306061": "BLM's extract shows an end date on or before the effective date, and BLM's Serial Register Page shows no end date (checked Dec 29, 2026)."
+ },
+ "pending": {
+  "NMNM105467880": "OWNER-DECISION-PENDING: does the Big Eddy depth bound apply to the Big Eddy Unit itself? The unit is not counted as held until this is decided.",
+  "NMNM105371834": "OWNER-DECISION-PENDING: can a CA hold its leases before it takes effect? CA NMNM106877126 starts 2027-02-01. Under Ruling 1 other producing wells and CAs also hold this lease, so its result does not depend on the answer today.",
+  "NMNM105557422": "OWNER-DECISION-PENDING: does an Active well with no production on record hold its lease? The well is THYME APY FEDERAL #009H. Under Ruling 1 producing wells in this lease's CAs also hold it, so its result does not depend on the answer today."
+ },
+ "bigEddyUnit": "NMNM105467880",
+ "notes": {
+  "NMNM105306580": "Case lies inside a larger spacing unit of a different-footprint well (30-015-45830 BRADLEY 14 11 FEDERAL COM #001H, unit 102629); no take point inside.",
+  "NMNM105306954": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105307293": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105312652": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105343050": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105369310": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105375810": "Partial overlap (79.8075 ac; case 50.0%, unit 33.3%) by well 30-025-40382 FIGHTING OKRA 18 FEDERAL COM #001H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM105377324": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105377607": "Case lies inside a larger spacing unit of a different-footprint well (30-025-46258 VALOR FEDERAL COM #801H, unit 103523); no take point inside.",
+  "NMNM105382426": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105382702": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105383437": "Partial overlap (161.0836 ac; case 49.9%, unit 50.1%) by well 30-015-29280 FILAREE 24 FEDERAL COM #001 whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM105384784": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105396558": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105415526": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105471310": "Case lies inside a larger spacing unit of a different-footprint well (30-015-46422 MR POTATO HEAD 11 14 FEDERAL COM #711H, unit 105916); no take point inside.",
+  "NMNM105473011": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105479867": "Partial overlap (162.0884 ac; case 50.4%, unit 53.8%) by well 30-015-21183 WESTERN RESERVES FEDERAL #001 whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM105481657": "Case lies inside a larger spacing unit of a different-footprint well (30-015-43156 WIGEON 23 26 FEDERAL COM #004H, unit 101890); no take point inside.",
+  "NMNM105504500": "Partial overlap (157.4019 ac; case 50.2%, unit 66.5%) by well 30-025-44853 MINIS 1 FEDERAL COM WCA #016H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM105516294": "Case lies inside a larger spacing unit of a different-footprint well (30-025-46476 CHINCOTEAGUE 8 32 FEDERAL STATE COM #524H, unit 103406); no take point inside.",
+  "NMNM105526461": "Partial overlap (160.8221 ac; case 50.0%, unit 25.1%) by well 30-015-44726 CORRAL FLY 35 26 FEDERAL COM #031H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM105542283": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105552230": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105554854": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105558143": "Case lies inside a larger spacing unit of a different-footprint well (30-015-47872 CASSIDY 18 FEDERAL COM #711H, unit 106636); no take point inside.",
+  "NMNM105560686": "Case lies inside a larger spacing unit of a different-footprint well (30-015-53641 CHAOS WC FEDERAL COM #804H, unit 110247); no take point inside.",
+  "NMNM105644023": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105680064": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105680172": "Spacing unit(s) 42485 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM105681586": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105724010": "Case lies inside a larger spacing unit of a different-footprint well (30-025-44648 SALADO DRAW 9 16 W0AP FEDERAL COM #003H, unit 103064); no take point inside.",
+  "NMNM105727789": "Case lies inside a larger spacing unit of a different-footprint well (30-015-43799 ARMSTRONG 26 35 W0IP FEDERAL COM #002H, unit 99197); no take point inside.",
+  "NMNM105755789": "Case lies inside a larger spacing unit of a different-footprint well (30-025-44496 RED HILLS WEST 22 W0DM COM #004H, unit 100820); no take point inside.",
+  "NMNM105824771": "Case lies inside a larger spacing unit of a different-footprint well (30-015-50100 SHANGHAI R 15 3 FEDERAL COM #126H, unit 108821); no take point inside.",
+  "NMNM105825680": "Partial overlap (156.6849 ac; case 24.6%, unit 49.9%) by well 30-015-43621 SLIDER 18 WOMD FEDERAL COM #001H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM106308092": "Partial overlap (239.1443 ac; case 49.8%, unit 49.8%) by well 30-015-43750 ARMSTRONG 26 35 W0LM FEDERAL COM #001H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM106345877": "Spacing unit(s) 42485 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM106345878": "Spacing unit(s) 42485 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM106351142": "Well 30-025-48982 GUSTAVO FEE #005H has its recorded point inside the case but its spacing unit 105518 (full) does not touch the case; point and dedicated acreage disagree.",
+  "NMNM106364841": "Spacing unit(s) 42485 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM106364843": "Spacing unit(s) 42485 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM106732472": "Partial overlap (40.0018 ac; case 12.4%, unit 25.1%) by well 30-015-39350 PHOENIX 21 NC FEDERAL COM #001H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM106732473": "Partial overlap (39.9978 ac; case 12.6%, unit 25.1%) by well 30-015-39350 PHOENIX 21 NC FEDERAL COM #001H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM106732475": "Partial overlap (39.4277 ac; case 12.5%, unit 24.7%) by well 30-015-39350 PHOENIX 21 NC FEDERAL COM #001H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM106744536": "Well 30-015-48743 CHOLULA 12 11 W0AB FEDERAL COM #001H has its recorded point inside the case but its spacing unit 106140 (full) does not touch the case; point and dedicated acreage disagree.",
+  "NMNM106791462": "Spacing unit(s) 57526 58894 64688 53432 50634 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM106805335": "Spacing unit(s) 60581 62573 65179 65206 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM106807806": "Spacing unit(s) 60581 62573 65179 65206 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM106840267": "Case lies inside a larger spacing unit of a different-footprint well (30-025-47645 DOS EQUIS 11 14 FEDERAL COM #024H, unit 106802); no take point inside.",
+  "NMNM106840322": "Case lies inside a larger spacing unit of a different-footprint well (30-025-47645 DOS EQUIS 11 14 FEDERAL COM #024H, unit 106802); no take point inside.",
+  "NMNM105670174": "Partial overlap (400.3719 ac; case 83.2%, unit 83.1%) by well 30-015-21781 NASH UNIT #003H whose name matches the case, but no take point inside; cannot tell whether it is the case's own well.",
+  "NMNM105551886": "No producing take point is inside; only a neighboring spacing unit meets the case.",
+  "NMNM105703361": "Spacing unit(s) 61778 are only partly drawn: OCD other-codes or lot numbers with no matching CadNSDI lot or survey polygon in a section that touches this case.",
+  "NMNM105543455": "Decided LISTED, note kept: spacing unit 73131 (QUEENIE 15 FEDERAL #001H, SALT LAKE;DELAWARE) is 99.0% inside the lease, but its recorded bottom hole is about 870 ft outside, no producing take point is inside, and its only committed case NMNM106391221 is not held."
+ }
+}
