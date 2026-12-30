@@ -317,7 +317,7 @@ function mount(api){
     ["Legacy agreement number", c.legacyAgreementNbr||"—"]
    ]);
    const leases=c.committedLeases||[];
-   el("div","mcp-note","Committed leases ("+leases.length+")",host);
+   el("div","mcp-note","ONRR committed leases ("+leases.length+")",host);
    if(!leases.length){el("div","mcp-note","No active ONRR committed lease is recorded for this agreement.",host);return;}
    const table=el("table",null,null,host);
    const hr=el("tr",null,null,table);
@@ -339,6 +339,22 @@ function mount(api){
   el("div","mcp-note","Source: BLM MLRS · "+(api.caseLabels?.[kind]||"case record"),box);
   rows(box,[["Serial (CSE_NR)",nr],["Name",p.name],["Lessee","not in the bundled MLRS extract"],["Product",p.prod],["Commodity",p.cmmdty],["Case type",p.type],["Disposition / status",p.disp],["Effective",p.eff],["Expires",p.exp],["Recorded acres",acres],["Formation",p.frmtn],["Producing",p.prdcng]]);
   el("div","mcp-note",srpMapped(nr)?"Open BLM SRP opens the Serial Register Page for "+nr+" directly. If BLM shows its system notice, accept it once and the page follows.":"No BLM SRP route is mapped for this serial.",box);
+  const links=window.NMNoCapableWell?.overlapsForSerial?.(nr)||[];
+  if(links.length){
+   const source=el("div","mcp-note","Reviewed overlaps · BLM SRP findings · Dec 30, 2026",box);
+   source.style.fontWeight="600";
+   const verdict=window.NMNoCapableWell?.state?.prep?.holding;
+   if(kind==="leases"&&verdict){
+    const feature=window.NM_LEASES?.features?.find(f=>f.properties.nr===nr&&window.NMNoCapableWell.isAuthorized(f));
+    if(feature)el("div","mcp-note",verdict.lease(feature).result,box);
+   }
+   for(const link of links){
+    const other=nr===link.lease?link.kind+" "+link.agreement:"Lease "+link.lease;
+    const line=el("div","mcp-note",other+" · "+link.basis,box);
+    line.dataset.srpPair=link.lease+"/"+link.agreement;
+    line.style.overflowWrap="anywhere";
+   }
+  }
   appendOnrrIds(box,kind,nr,p);
  }
  async function wellRecord(box,p){

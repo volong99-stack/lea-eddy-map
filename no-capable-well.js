@@ -717,7 +717,7 @@
     return typeof d === "string" && d.trim().toLowerCase() === "authorized";
   }
 
-  // Dec 29 ONRR association build. Lease commitments come from the ONRR extract.
+  // Dec 29 ONRR association build. ONRR associations are separate from the Dec 30 allocation overlay.
   // Only Authorized cases with no ONRR rows use the precomputed >=98% overlap fallback.
   function holdingSerial(f) {
     return f && f.properties && f.properties.nr != null ? String(f.properties.nr) : "";
@@ -1037,6 +1037,93 @@
     ]
   ]
 };
+  // Owner's Dec 30 overlap model. Only the reviewed, positive-area MLRS pairs are
+  // eligible here. Geometry is independent of the recorded commitment register.
+  // Embedded at build time so browser and scheduled checks use identical inputs.
+  var allocationInput = {"version":2,"reviewDate":"2026-12-30","records":[{"lease":"NMNM105333532","agreement":"NMNM106869304","kind":"CA","acres":"79.509","pctLease":"22.05","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1989-05-01","tract":"01","allocation":"50.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105333532","agreement":"NMNM106869306","kind":"CA","acres":"40.308","pctLease":"11.18","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1989-05-01","tract":"06","allocation":"8.333330%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105333532","agreement":"NMNM106869309","kind":"CA","acres":"240.76","pctLease":"66.77","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1989-05-01","tract":"07","allocation":"25.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105333532","agreement":"NMNM106872800","kind":"CA","acres":"79.509","pctLease":"22.05","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1989-05-01","tract":"6","allocation":"16.666670%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105345328","agreement":"NMNM106851290","kind":"CA","acres":"275.895","pctLease":"63.34","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1950-09-01","tract":"1","allocation":"35.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105345328","agreement":"NMNM106851509","kind":"CA","acres":"159.7","pctLease":"36.66","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only NMNM106851290 appears on the SRP.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105365326","agreement":"NMNM105318298","kind":"UNIT","acres":"42.311","pctLease":"50.18","status":"conflict","basis":"SRP contradiction. Current status Not Committed.","evidence":[{"source":"Lease SRP Associated Agreements","text":"Exploratory unit. Not Committed","tract":"05","allocation":"0.000000%"},{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 INDIAN HIL (truncated)","date":"1965-11-30","legacy":"NMNM70964X"}],"review":"Not Committed and 0.000000% despite the historical action. No direct unit allocation used.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":true},{"lease":"NMNM105365326","agreement":"NMNM105448297","kind":"PA","acres":"42.311","pctLease":"50.18","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Parent unit NMNM105318298 is marked Not Committed. The SRP also lists NMNM105560230 and NMNM105705558. Actions cite 71145, 70964X and 100182. PA allocation is modeled independently of the unit\u2019s zero share.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105378365","agreement":"NMNM105313199","kind":"CA","acres":"40.807","pctLease":"100.0","status":"unresolved","basis":"SRP action only, serial match unverified","evidence":[{"source":"Lease SRP action","text":"LEASE COMMITTED TO COMMUNITIZATION AGREEMENT \u00b7 /1/NMNM71150","date":"2011-05-01","legacy":"NMNM71150"}],"review":"No Associated Agreements table. Action does not establish this exact pair.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105381811","agreement":"NMNM106837258","kind":"CA","acres":"118.555","pctLease":"74.59","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Authorized. Separate closed CA NMNM106788789.","tract":"3","allocation":"37.500000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105381811","agreement":"NMNM106837311","kind":"CA","acres":"40.382","pctLease":"25.41","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"SRP lists NMNM106837258 and closed CA NMNM106788789.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105395302","agreement":"NMNM105728553","kind":"CA","acres":"78.703","pctLease":"49.33","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP","text":"No actions or Associated Agreements table printed"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105412902","agreement":"NMNM105393905","kind":"UNIT","acres":"158.495","pctLease":"100.0","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP","text":"No Associated Agreements table or matching action"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105413533","agreement":"NMNM106306496","kind":"CA","acres":"40.374","pctLease":"50.34","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed","tract":"02","allocation":"12.500000%"},{"source":"Lease SRP action","text":"LEASE COMMITTED TO COMMUNITIZATION for separate agreement NMNM105703218","date":"1996-09-25","legacy":"NMNM94510"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105413533","agreement":"NMNM106306808","kind":"CA","acres":"39.822","pctLease":"49.66","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed","tract":"02","allocation":"12.500000%"},{"source":"Lease SRP action","text":"LEASE COMMITTED TO COMMUNITIZATION for separate agreement NMNM105703218","date":"1996-09-25","legacy":"NMNM94510"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105413533","agreement":"NMNM106306834","kind":"CA","acres":"40.374","pctLease":"50.34","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed","tract":"02","allocation":"12.500000%"},{"source":"Lease SRP action","text":"LEASE COMMITTED TO COMMUNITIZATION for separate agreement NMNM105703218","date":"1996-09-25","legacy":"NMNM94510"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105413533","agreement":"NMNM106306835","kind":"CA","acres":"39.822","pctLease":"49.66","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed","tract":"02","allocation":"12.500000%"},{"source":"Lease SRP action","text":"LEASE COMMITTED TO COMMUNITIZATION for separate agreement NMNM105703218","date":"1996-09-25","legacy":"NMNM94510"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105417268","agreement":"NMNM105738252","kind":"CA","acres":"160.554","pctLease":"24.98","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105417268","agreement":"NMNM106310770","kind":"CA","acres":"161.493","pctLease":"25.13","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105417268","agreement":"NMNM106322040","kind":"CA","acres":"159.615","pctLease":"24.84","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105417268","agreement":"NMNM106763028","kind":"CA","acres":"161.493","pctLease":"25.13","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105421466","agreement":"NMNM106812302","kind":"CA","acres":"160.157","pctLease":"50.0","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1972-02-01","tract":"1","allocation":"50.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105421466","agreement":"NMNM106812306","kind":"CA","acres":"160.157","pctLease":"50.0","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1972-02-01","tract":"1","allocation":"50.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105449142","agreement":"NMNM105510877","kind":"UNIT","acres":"80.138","pctLease":"50.34","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Secondary unit, authorized","tract":"28","allocation":"0.000000%"}],"review":"Recorded unit allocation 0.000000%. No direct unit share used.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":true},{"lease":"NMNM105454732","agreement":"NMNM105319305","kind":"UNIT","acres":"438.966","pctLease":"84.54","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Exploratory unit, Effectively Committed","tract":"01","allocation":"0.000000%"}],"review":"Recorded unit allocation 0.000000%. No direct unit share used.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":true},{"lease":"NMNM105460339","agreement":"NMNM106754162","kind":"CA","acres":"322.369","pctLease":"61.44","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1951-07-01","tract":"02","allocation":"66.666600%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105460339","agreement":"NMNM106754539","kind":"CA","acres":"202.32","pctLease":"38.56","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1951-07-01","tract":"02","allocation":"31.250000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105460339","agreement":"NMNM106783535","kind":"CA","acres":"322.369","pctLease":"61.44","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1951-07-01","tract":"02","allocation":"66.666700%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105460339","agreement":"NMNM106783552","kind":"CA","acres":"81.151","pctLease":"15.47","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1951-07-01","tract":"02","allocation":"25.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105465175","agreement":"NMNM106791764","kind":"CA","acres":"119.521","pctLease":"59.67","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1973-02-01","tract":"08","allocation":"6.250000%"}],"review":"Lease SRP disposition PENDING. The map snapshot says Authorized. Check disposition.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105465217","agreement":"NMNM106851290","kind":"CA","acres":"39.799","pctLease":"33.33","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1950-08-01","tract":"5","allocation":"5.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105465985","agreement":"NMNM105738252","kind":"CA","acres":"160.554","pctLease":"24.98","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105465985","agreement":"NMNM106310770","kind":"CA","acres":"161.493","pctLease":"25.13","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105465985","agreement":"NMNM106322040","kind":"CA","acres":"159.615","pctLease":"24.84","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105465985","agreement":"NMNM106763028","kind":"CA","acres":"161.493","pctLease":"25.13","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105467137","agreement":"NMNM105393905","kind":"UNIT","acres":"81.21","pctLease":"100.0","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP","text":"No Associated Agreements table or matching action"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105468365","agreement":"NMNM105450732","kind":"UNIT","acres":"484.61","pctLease":"100.0","status":"unresolved","basis":"SRP action only, serial match unverified","evidence":[{"source":"Lease SRP action","text":"LEASE COMMITTED TO AGREEMENT \u00b7 NMMM70948X;EUNICE MON","date":"1990-12-01","legacy":"NMMM70948X"}],"review":"Associated Agreements lists NMNM105317287 and two closed CAs. No exact match to the unit serial.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105469018","agreement":"NMNM106369077","kind":"CA","acres":"278.751","pctLease":"100.0","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"SRP lists NMNM105554005 closed and NMNM105560686. Actions name RNM128 and NMNM87888.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105503344","agreement":"NMNM105320505","kind":"UNIT","acres":"39.761","pctLease":"100.0","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Secondary unit, Fully Committed","tract":"14B","allocation":"0.000000%"}],"review":"Recorded unit allocation 0.000000%. No direct unit share used.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":true},{"lease":"NMNM105542190","agreement":"NMNM106743863","kind":"CA","acres":"79.686","pctLease":"24.66","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only unit NMNM105561171 is listed as Fully Committed. The 1972 action cites Burton Flat, legacy NMNM107989X.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105542190","agreement":"NMNM106743864","kind":"CA","acres":"79.692","pctLease":"24.66","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only unit NMNM105561171 is listed as Fully Committed. The 1972 action cites Burton Flat, legacy NMNM107989X.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105542190","agreement":"NMNM106743865","kind":"CA","acres":"81.909","pctLease":"25.34","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only unit NMNM105561171 is listed as Fully Committed. The 1972 action cites Burton Flat, legacy NMNM107989X.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105542190","agreement":"NMNM106744384","kind":"CA","acres":"161.588","pctLease":"50.0","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only unit NMNM105561171 is listed as Fully Committed. The 1972 action cites Burton Flat, legacy NMNM107989X.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105542190","agreement":"NMNM106744385","kind":"CA","acres":"161.601","pctLease":"50.0","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only unit NMNM105561171 is listed as Fully Committed. The 1972 action cites Burton Flat, legacy NMNM107989X.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105542190","agreement":"NMNM106744387","kind":"CA","acres":"81.903","pctLease":"25.34","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only unit NMNM105561171 is listed as Fully Committed. The 1972 action cites Burton Flat, legacy NMNM107989X.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105554691","agreement":"NMNM105458169","kind":"CA","acres":"161.394","pctLease":"24.93","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[],"review":"Only NMNM105509379 appears in Associated Agreements. Actions name SW-969, SW-970 and SRM 1362.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105557014","agreement":"NMNM106326182","kind":"CA","acres":"40.901","pctLease":"10.14","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1949-08-01","tract":"05","allocation":"5.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105559436","agreement":"NMNM106837258","kind":"CA","acres":"80.208","pctLease":"20.01","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1940-01-01","tract":"2","allocation":"25.000000%"},{"source":"Lease SRP Production Determination","text":"November 2026 \u00b7 Actual \u00b7 Mezcal 10 Federal Com #121H, first production 2026-09-01"}],"review":"SRP says Actual. Neither the mapped surface nor the recorded bottom hole is on the lease.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105559436","agreement":"NMNM106837309","kind":"CA","acres":"80.294","pctLease":"20.03","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1940-01-01","tract":"2","allocation":"25.000000%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105559436","agreement":"NMNM106837311","kind":"CA","acres":"161.682","pctLease":"40.33","status":"verified","basis":"SRP lists this agreement","evidence":[{"source":"Lease SRP Associated Agreements","text":"Agreement listed \u00b7 listed effective date 1940-01-01","tract":"2","allocation":"50.000000%"},{"source":"Lease SRP Production Determination","text":"November 2026 \u00b7 Actual \u00b7 MEZCAL 10 FED COM 124H, first production 2026-08-07"}],"review":"SRP says Actual. Neither the mapped surface nor the recorded bottom hole is on the lease.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105626342","agreement":"NMNM105738252","kind":"CA","acres":"160.554","pctLease":"24.98","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105626342","agreement":"NMNM106310770","kind":"CA","acres":"161.493","pctLease":"25.13","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105626342","agreement":"NMNM106322040","kind":"CA","acres":"159.615","pctLease":"24.84","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105626342","agreement":"NMNM106763028","kind":"CA","acres":"161.493","pctLease":"25.13","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP action","text":"COMMITTED TO AGREEMENT \u00b7 S Pearl Queen","date":"1968-05-01","legacy":"NMNM71038X"},{"source":"Lease SRP action","text":"UNIT AGRMT TERMINATED \u00b7 S Pearl Queen","date":"2016-05-31","legacy":"NMNM71038X"}],"review":"Separate S Pearl Queen unit terminated. No termination identified for this CA.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105629729","agreement":"NMNM105683805","kind":"CA","acres":"39.35","pctLease":"100.0","status":"no evidence","basis":"SRP shows no commitment mention for this pair.","evidence":[{"source":"Lease SRP Production Determination","text":"Allocated \u00b7 separate agreement NMNM105383273","date":"2026-11-10","legacy":"NMNM107706"}],"review":"The allocated determination is for NMNM105383273, a different agreement.","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false},{"lease":"NMNM105720186","agreement":"NMNM105689663","kind":"CA","acres":"39.783","pctLease":"100.0","status":"verified","basis":"SRP commitment confirmed by lease action and CA tract schedule. Commitment Status blank on both SRPs.","evidence":[{"source":"Lease SRP action","date":"2020-11-01","text":"LEASE COMMITTED TO COMMUNITIZATION AGREEMENT","legacy":"NMNM138328"},{"source":"CA SRP recapitulation","text":"NMNM105720186","tract":"04","acres":"40.0","allocation":"8.3334%"}],"review":"","sourceFile":"SRP-EVIDENCE-OVERLAP-20261230.md","sourceSha256":"2addfd8d32c27e1a8f8c34584a6af3b991a86f8f869246c3aa5938fcbb8e36a2","zeroShare":false}],"pending":{}};
+  function evidenceText(r) {
+    var parts = r.evidence.map(function(item) {
+      var fields = [item.source, item.date, item.text];
+      if (item.legacy) fields.push("legacy " + item.legacy);
+      if (item.tract) fields.push("Tract " + item.tract);
+      if (item.acres != null) fields.push(item.acres + " ac");
+      if (item.allocation != null) fields.push("recorded allocation " + item.allocation);
+      return fields.filter(Boolean).join(" · ");
+    });
+    return [r.basis, parts.join(" | "), r.review ? "Owner review — " + r.review : ""].filter(Boolean).join(" · ");
+  }
+  function allocationNote(r) {
+    return (r.kind==="UNIT" ? "Unit allocation requires a qualifying PA. " : "") + "Mapped overlap " + r.acres + " ac (" + r.pctLease + "% of lease). " + evidenceText(r);
+  }
+  function overlapsForSerial(serial) {
+    return allocationInput.records.filter(function (r) {
+      return r.lease === serial || r.agreement === serial;
+    }).map(function (r) {
+      return {lease:r.lease, agreement:r.agreement, kind:r.kind, basis:allocationNote(r), review:r.review};
+    });
+  }
+  function commitmentIndex(cases, data, acc, today, supplement) {
+    var byLease = new Map(), additions = new Map();
+    function add(lease, e) {
+      if (!byLease.has(lease)) byLease.set(lease, []);
+      byLease.get(lease).push(e);
+    }
+    cases.forEach(function (e) {
+      if (e.type === "OTHER" || e.term.status === "FUTURE") return;
+      new Set(data.cases[e.serial].leases.map(function (l) { return l[0]; })).forEach(function (l) {
+        add(l, e);
+      });
+    });
+    function current(e) {
+      return e && !acc.setAside[e.serial] && e.term.status !== "FUTURE" &&
+        isAuthorized(e.feature) && !(e.term.eff && parseDay(e.term.eff) > todayUTC(today));
+    }
+    function linkFor(r) {
+      if (!(Number(r.acres)>0) || !Number.isFinite(Number(r.acres))) return null;
+      var e=cases.get(r.agreement);
+      if (!current(e) || r.kind!==e.kind) return null;
+      if (e.kind==="CA") {
+        // Use a specific schedule when available. An area ratio is never a recorded share.
+        if (r.zeroShare || (!e.heldWells.size && e.term.status!=="IN")) return null;
+        return e;
+      }
+      if (e.kind==="PA") {
+        // addCase has checked each producing completion against BOTH formation specifications.
+        var unit=cases.get(e.parent);
+        return current(unit) && unit.kind==="UNIT" && e.heldWells.size ? e : null;
+      }
+      if (e.kind!=="UNIT" || r.zeroShare || r.status==="conflict" || !e.heldWells.size) return null;
+      var wells=new Map(), children=[];
+      supplement.records.forEach(function (child) {
+        if (child.lease!==r.lease || child.kind!=="PA") return;
+        var pa=linkFor(child);
+        if (!pa || pa.parent!==e.serial) return;
+        children.push(pa.serial);
+        pa.heldWells.forEach(function(prod,api){wells.set(api,!!wells.get(api)||prod);});
+      });
+      if (!wells.size) return null;
+      return Object.assign({},e,{heldWells:wells,through:children});
+    }
+    supplement.records.forEach(function (r) {
+      var e=linkFor(r);
+      if (!e) return;
+      var prior=(byLease.get(r.lease)||[]).some(function(p){return p.serial===e.serial;});
+      if (prior) return;
+      if (!prior) add(r.lease,e);
+      if (!additions.has(r.lease)) additions.set(r.lease,new Map());
+      additions.get(r.lease).set(e.serial,r);
+    });
+    return {byLease:byLease, additions:additions};
+  }
+  function allocationBasis(e, record) {
+    var producing=Array.from(e.heldWells.values()).some(Boolean);
+    var via=producing ? "HELD BY ALLOCATED PRODUCTION" : e.heldWells.size ?
+      "Documented shut-in capability" : "CA term through " + e.term.end + (e.term.estimated ? " (estimated)" : "");
+    var route = e.kind==="UNIT" ? " through PA " + e.through.join(", ") :
+      e.kind==="PA" ? " within unit " + e.parent : "";
+    return {agreement:e.serial, kind:e.kind, via:via, review:record.review,
+      text:via+" via "+e.kind+" "+e.serial+route+". No ONRR commitment for this pair. "+allocationNote(record)};
+  }
   function buildHolding(prep, data, agreements, pas, options) {
     options = options || {};
     var acc = options.accuracy;
@@ -1260,14 +1347,8 @@
     (agreements || []).forEach(function (f) { addCase(f, false); });
     (pas || []).forEach(function (f) { addCase(f, true); });
 
-    var committed = new Map();
-    result.cases.forEach(function (e) {
-      if (e.type === "OTHER" || e.term.status === "FUTURE") return;
-      new Set(data.cases[e.serial].leases.map(function (l) { return l[0]; })).forEach(function (l) {
-        if (!committed.has(l)) committed.set(l, []);
-        committed.get(l).push(e);
-      });
-    });
+    var links = commitmentIndex(result.cases, data, acc, today, allocationInput);
+    var committed = links.byLease;
     // Leases: direct holding is not formation specific; a held agreement holds its leases; so does an authorized CA in its term.
     result.lease = function (f) {
       var s = holdingSerial(f), bbox = geomBBox(f.geometry), held = new Map(), direct = 0;
@@ -1277,6 +1358,7 @@
         direct++;
         held.set(w.api, pools.prod.length > 0);
       });
+      var actualProduction = Array.from(held.values()).some(Boolean);
       var agr = committed.get(s) || [], via = [];
       agr.forEach(function (e) {
         if (e.heldWells.size) via.push(e);
@@ -1290,15 +1372,28 @@
         if (open.length) note = "Not decided: committed to " + (open.length === 1 ? "a case" : "cases") + " that cannot be decided: " + open.join(", ") + ". If held, this lease comes off the list.";
         if (acc.notes[s]) note += (note ? " " : "") + acc.notes[s];
       }
+      // Direct production is decided first by the existing take-point and completion test.
+      var extra = links.additions.get(s), allocationHolds = [];
+      if (extra && !actualProduction && !acc.setAside[s] && term.status !== "IN" && term.status !== "FUTURE") {
+        agr.forEach(function (e) {
+          var record = extra.get(e.serial);
+          if (record && (e.heldWells.size || cas.indexOf(e) !== -1)) allocationHolds.push(allocationBasis(e, record));
+        });
+      }
+      if (allocationHolds.length) {
+        if (res === "HELD BY PRODUCTION" && allocationHolds.some(function(h){return h.via === "HELD BY ALLOCATED PRODUCTION";})) res = "HELD BY ALLOCATED PRODUCTION";
+        if (/^Not decided/.test(note)) note = "";
+        note += (note ? " " : "") + allocationHolds.map(function (h) { return h.text; }).join(" | ");
+      }
       var srp = srpByLease[s] || null, baseNote = note;
       if (srp) note += (note ? " " : "") + srp.map(function (v) {
         return "SRP 2026-12-29. Record: " + v[2] + " Backdated: " + v[3] + " " + v[1] + ". " + srpEligibility + ".";
       }).join(" ");
       return {
-        srp: srp, baseNote: baseNote,
+        srp: srp, baseNote: baseNote, allocationHolds: allocationHolds,
         serial: s, kind: "LEASE", source: "", formation: null, term: term, result: res, heldWells: held, note: note, pending: pending,
         caInTerm: res.indexOf("CA IN TERM") !== -1 ? cas.map(function (e) { return e.serial; }) : [],
-        agreementOnly: !direct && via.length ? (via.some(function (e) { return e.source === "ONRR"; }) ? "ONRR" : "OVERLAP FALLBACK") : ""
+        agreementOnly: allocationHolds.length ? "ALLOCATION" : !direct && via.length ? (via.some(function (e) { return e.source === "ONRR"; }) ? "ONRR" : "OVERLAP FALLBACK") : ""
       };
     };
     return result;
@@ -1335,7 +1430,7 @@
     var today = opts.today || new Date();
     var buckets = { future: [], listed: [], putback: [], unknown: [], aside: [] };
     var considered = 0, excludedDisposition = 0, categoryTotal = 0, held = 0, results = {};
-    var out = { taOnly: 0, operatorFlag: 0, confirmed: 0, estimated: 0, agreementHeldOnrr: 0, agreementHeldFallback: 0, heldByCaTerm: 0 };
+    var out = { taOnly: 0, operatorFlag: 0, confirmed: 0, estimated: 0, agreementHeldOnrr: 0, agreementHeldFallback: 0, agreementHeldAllocation: 0, allocations: [], heldByCaTerm: 0 };
     features.forEach(function (f) {
       if (opts.predicate && !opts.predicate(f)) return;
       categoryTotal++;
@@ -1347,22 +1442,24 @@
       results[r.serial] = r.result;
       var bucket = bucketOf(r.result);
       if (r.agreementOnly === "ONRR") out.agreementHeldOnrr++;
+      else if (r.agreementOnly === "ALLOCATION") out.agreementHeldAllocation++;
       else if (r.agreementOnly) out.agreementHeldFallback++;
       if (r.result.indexOf("CA IN TERM") !== -1) out.heldByCaTerm++;
-      if (bucket === "held") { held++; if (!r.pending && !r.srp) return; }
+      if (bucket === "held") { held++; if (!r.pending && !r.srp && !r.allocationHolds?.length) return; }
       var idle = bbox ? idleDetail(prep, geom, bbox, today) : { idle: [], idleCount: 0, longestIdle: null };
       var activeHits = bbox ? hitsInside(prep.activeIdx, geom, bbox) : [];
       var row = {
         serial: r.serial, name: props.name == null ? "" : String(props.name), disp: props.disp == null ? "" : String(props.disp),
         acres: props.acres == null ? "" : props.acres, prdcng: props.prdcng == null ? "" : String(props.prdcng),
         result: r.result, bucket: bucket, term: r.term, note: r.note, srp: r.srp, baseNote: r.baseNote, pending: r.pending, caInTerm: r.caInTerm || [],
-        associationSource: r.source || "",
+        associationSource: r.source || "", allocationHolds: r.allocationHolds || [],
         formationStatus: opts.leases ? "" : !usableFormation(r.formation) ? "UNRESOLVED FORMATION" : r.unresolved && !r.held ? "UNRESOLVED WELL OR UNIT FORMATION" : "",
         taOnly: activeHits.length === 0 && !r.heldWells.size && !!bbox && hitsInside(prep.taIdx, geom, bbox).length > 0,
         operatorFlag: bbox ? operatorFlag(prep, geom, bbox, standing) : false,
         holdingWell: bucket === "putback" ? prep.byApi.get(Array.from(r.heldWells.keys())[0]) : null,
         idle: idle.idle, idleCount: idle.idleCount, longestIdle: idle.longestIdle, feature: f
       };
+      if (row.allocationHolds.length) out.allocations.push(row);
       if (r.srp) (out.srp = out.srp || []).push(row);
       if (bucket === "held") { if (r.pending) (out.pendingHeld = out.pendingHeld || []).push(row); return; }
       buckets[bucket].push(row);
@@ -1378,6 +1475,7 @@
         return a.serial < b.serial ? -1 : a.serial > b.serial ? 1 : 0;
       });
     });
+    out.allocations.sort(function(a,b){return a.serial.localeCompare(b.serial);});
     return Object.assign(out, {
       rows: buckets.listed, buckets: buckets, results: results, considered: considered, categoryTotal: categoryTotal,
       excludedDisposition: excludedDisposition, authorizedOnly: true, held: held, listed: buckets.listed.length,
@@ -1497,7 +1595,7 @@
       c = state.current;
       var candidates = c.all || c.rows || [];
       if (c.kind === "cases" && c.result) candidates = candidates.concat(c.result.pendingHeld || [],
-        c.result.srp || [], c.result.buckets.future, c.result.buckets.listed, c.result.buckets.putback, c.result.buckets.unknown, c.result.buckets.aside);
+        c.result.srp || [], c.result.allocations || [], c.result.buckets.future, c.result.buckets.listed, c.result.buckets.putback, c.result.buckets.unknown, c.result.buckets.aside);
       var row = pick.category === view.category && candidates.find(function (r) {
         return c.kind === "cases" ? r.serial === pick.serial : r.api === pick.api;
       });
@@ -1824,7 +1922,7 @@
         "A case in its term is held. Past its term it needs an oil or gas well whose own completion is producing (OCD volumes show oil or gas in " + prep.holding.accuracy.producingSince + " or later, whether OCD labels the well Active or New) or qualifies under the shut-in rule with documented prior production. An Active label alone cannot hold a case. " +
         "TA, plugged, cancelled, never-drilled, injection, disposal, water-supply, gas-storage and miscellaneous wells do not hold. A case held only by one well that is not producing is flagged NEEDS TO BE PUT BACK INTO PRODUCTION. " +
         "An Authorized CA in its term holds its committed leases from its effective date. CAs, units and participating areas require a completion in one of their formations; participating areas must also be within their unit's formations. Leases are not formation specific. " +
-        "Lease commitments come from the ONRR lease-to-agreement cross-reference; cases absent from it use overlap fallback (at least 98% of the lease inside the case). A fully drawn spacing unit at least 90% inside a case with a matching completion also counts. " +
+        "ONRR commitments and the existing 98% fallback remain separate from the Dec 30 allocation review. Direct production takes priority. CA tracts and qualifying PAs can receive allocated production. Unit allocation follows the applicable PA. A CA term hold is shown separately. Overlap percentages measure area only. A fully drawn spacing unit at least 90% inside a case with a matching completion also counts. " +
         asOfText(prep.holding.accuracy) + (prep.holding.accuracy.asOf ? "; completion file dated " + prep.holding.accuracy.asOf.completionFile : "") + ". " : "") +
       "Operator ranking uses the OCD Inactive Well List for Lea and Eddy. OCD determines compliance. The map estimate includes zone plugs and excludes whole-well P&A. All map idle counts exclude injection and disposal wells. Last full production month " +
       prep.lastFullMonth + "." +
@@ -1843,6 +1941,7 @@
     ["aside", "Set aside"],
     ["pending", "Owner decision pending"],
     ["future", "Not yet effective"],
+    ["allocations", "Reviewed agreement holds"],
     ["srp", "Closed agreements · leases"]
   ];
   function termText(row) {
@@ -1935,6 +2034,9 @@
 
   function ncCaseLookup(row,prep) {
     var fields=[row.serial,row.name].concat(row.caInTerm), ops=new Set();
+    if (row.pending) fields.push(row.pending);
+    row.allocationHolds.forEach(function(h){ fields.push(h.agreement, h.kind, h.text); });
+    if (row.bucket === "listed") overlapsForSerial(row.serial).forEach(function(h){ fields.push(h.agreement,h.basis); });
     if (row.srp) row.srp.forEach(function(v){ fields.push(v[0]); });
     function add(w) {
       if (!w) return;
@@ -1957,7 +2059,7 @@
     clearIdleChrome();
     var list = panel.querySelector("#nocap-list");
     list.textContent = "";
-    var views = Object.assign({ srp: result.srp || [] }, result.buckets);
+    var views = Object.assign({ srp: result.srp || [], allocations: result.allocations || [] }, result.buckets);
     views.pending = [].concat(result.pendingHeld || [], views.listed, views.putback, views.unknown, views.aside).filter(function (r) { return r.pending; });
     // A category with nothing listed opens on the cases whose term is unknown rather than on an empty list.
     bucket = bucket && views[bucket] && (bucket==="listed" || views[bucket].length) ? bucket : (!views.listed.length && views.unknown.length ? "unknown" : "listed");
@@ -1972,7 +2074,7 @@
       (result.buckets.future.length ? ". Not yet effective: " + result.buckets.future.length : "") +
       ". Held but NEEDS TO BE PUT BACK INTO PRODUCTION: " + result.putBack + ". TA-only: " + result.taOnly + "." +
       (category === "leases" ? " Held by a CA in its term: " + result.heldByCaTerm + ". Held only through an agreement: " + result.agreementHeldOnrr +
-        " by ONRR record; " + result.agreementHeldFallback + " by overlap fallback." : "") +
+        " by ONRR record, " + result.agreementHeldAllocation + " by reviewed agreement, " + result.agreementHeldFallback + " by overlap fallback." : "") +
       " Authorized cases only; " + result.excludedDisposition + " non-Authorized cases excluded.";
     if (category === "leases" || category === "pas") {
       var unit = prep.holding.cases.get(prep.holding.accuracy.bigEddyUnit);
@@ -2017,6 +2119,8 @@
       if (row.taOnly) top.appendChild(el("span", { class: "nocap-tag" }, "TA-only"));
       if (row.operatorFlag) top.appendChild(el("span", { class: "nocap-tag nocap-bad" }, "OPERATORS ON OCD LIST"));
       if (row.associationSource === "OVERLAP FALLBACK") top.appendChild(el("span", { class: "nocap-tag" }, "OVERLAP FALLBACK"));
+      if (row.allocationHolds.length) top.appendChild(el("span", { class: "nocap-tag" }, "Reviewed agreement"));
+      if (row.allocationHolds.some(function(h){ return h.review; })) top.appendChild(el("span",{class:"nocap-tag nocap-bad"},"Review SRP"));
       if (row.formationStatus) top.appendChild(el("span", { class: "nocap-tag" }, row.formationStatus));
       li.appendChild(top);
       li.appendChild(el("div", { class: "nocap-meta" },
@@ -2029,6 +2133,10 @@
       if (meta.operators) li.appendChild(el("div",{class:"nocap-meta nocap-operators"},"Well operators: "+meta.operators));
       if (row.holdingWell) li.appendChild(el("div", { class: "nocap-meta" }, "Held only by " + row.holdingWell.name + " (" + row.holdingWell.apiRaw + "), which is not producing."));
       if (row.caInTerm.length) li.appendChild(el("div", { class: "nocap-meta" }, "Held by CA in its term: " + row.caInTerm.join(", ")));
+      if (row.bucket === "listed") overlapsForSerial(row.serial).forEach(function(h) {
+        if (h.lease !== row.serial) return;
+        li.appendChild(el("div",{class:"nocap-meta"},"Reviewed " + h.kind + " " + h.agreement + " · no qualifying agreement hold. " + h.basis));
+      });
       if (row.srp) {
         if (row.baseNote) li.appendChild(el("div", {class:"nocap-meta"}, row.baseNote));
         row.srp.forEach(function (v) {
@@ -2040,6 +2148,12 @@
           li.appendChild(cards);
         });
         li.appendChild(el("div", {class:"nocap-meta"}, srpEligibility));
+      } else if (row.allocationHolds.length) {
+        row.allocationHolds.forEach(function (h) {
+          var line = el("div", {class:"nocap-meta", "data-srp-agreement":h.agreement}, h.text);
+          line.style.overflowWrap = "anywhere";
+          li.appendChild(line);
+        });
       } else if (row.note) li.appendChild(el("div", { class: "nocap-meta" }, row.note));
       if (row.pending) li.appendChild(el("div", { class: "nocap-meta" }, row.pending));
       var det = el("details");
@@ -2717,6 +2831,7 @@
     isCA: isCA,
     toCsv: toCsv,
     buildHolding: buildHolding,
+    overlapsForSerial: overlapsForSerial,
     formationMatch: formationMatch,
     footerText: footerText,
     freshnessLine: freshnessLine,
