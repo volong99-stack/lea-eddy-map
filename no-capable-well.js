@@ -1,12 +1,12 @@
 /* NMNoCapableWell — leases / CAs / PAs with no actually-producing well, plus operator standing and the idle-well ranking.
    Lea/Eddy map, Part 20 and public. Same code both builds.
 
-   RULE SET (Dec 29, 2026; supersedes any earlier wording below). Applied per case, in this order:
+   RULE SET (Dec 30, 2026; supersedes any earlier wording below). Applied per case, in this order:
    1. Term first, from the case's own dates: recorded MLRS end date; else ONRR's; else the standard term
-      (leases 10 years, CAs 2 years), always shown as ESTIMATED. PAs and units have no standard term.
+      (leases 10 years, CAs 2 years). A verdict relying on a computed end carries CHECK. PAs and units have no standard term.
    2. Production: only the completion that is itself producing holds. Producing = OCD volumes show oil or gas in
-      August 2026 or later; OCD's "New" label does not exclude such a well. Shut-in capable (Active, production history)
-      also holds; if it is the only well the case is flagged NEEDS TO BE PUT BACK INTO PRODUCTION. TA is not capable.
+      August 2026 or later, including "New" completions with reported flow. Shut-in history and TA status
+      are case-by-case capability reviews only. No well status establishes paying quantities.
       Cancelled, never-drilled and plugged completions, and injection, disposal, water-supply, gas-storage and
       miscellaneous wells, do not hold.
    3. An Authorized CA in its term holds its committed leases from its effective date.
@@ -886,8 +886,8 @@
   }
 
   // Which completions of a well can hold. Producing: OCD volumes show oil or gas since the cut-off month and the
-  // completion is coded Active or New (Ruling 1: "New" is paperwork lag). Capable: an Active well's active completion
-  // with evidence the well has produced. Only oil and gas wells count. TA, plugged, cancelled and never-drilled never do.
+  // completion is coded Active or New. A prior producer with a quiet active completion is
+  // a capability candidate only. TA locations are screened separately without adding production.
   function eligiblePools(rec, w, poolName, history) {
     var out = { prod: [], cap: [] };
     if (!rec || (w.type !== "Oil" && w.type !== "Gas")) return out;
@@ -895,145 +895,190 @@
     var a = rec.a || [], n = rec.n || [], p = rec.p || [];
     function oilGas(id) { return !DISPOSAL_POOL.test(poolName(id)); }
     out.prod = p.filter(function (id) { return (a.indexOf(id) !== -1 || n.indexOf(id) !== -1) && oilGas(id); });
-    // Active alone is insufficient. The shut-in exception requires documented oil/gas history.
+    // Active alone is insufficient. A shut-in review requires documented oil/gas history.
     var hasHistory = p.some(oilGas) || (history && history.last && (+history.oil > 0 || +history.gas > 0));
     if (w.status === ACTIVE && hasHistory) out.cap = a.filter(function (id) { return out.prod.indexOf(id) === -1 && oilGas(id); });
     return out;
   }
 
-  // Rule order for one case. held: Map api -> producing (true) or shut-in capable (false). cas: in-term CAs holding a lease.
-  function conclude(term, setAside, held, cas) {
-    var n = held.size, producing = false;
-    held.forEach(function (p) { if (p) producing = true; });
-    var single = n === 1 && !producing;
-    if (setAside) return "SET ASIDE";
-    if (term.status === "FUTURE") return "NOT YET EFFECTIVE";
-    if (term.status === "IN" && !term.estimated) return "HELD BY TERM";
-    if (producing) return "HELD BY PRODUCTION";
-    if (!n || single) {
-      if (term.status === "IN") return "HELD BY TERM (ESTIMATED)";
-      if (cas && cas.length) return "HELD BY CA IN TERM" + (cas.some(function (c) { return !c.term.estimated; }) ? "" : " (ESTIMATED)");
-    }
-    if (single) return "HELD - NEEDS TO BE PUT BACK INTO PRODUCTION" + (term.estimated ? " (ESTIMATED past term)" : "");
-    if (n) return "HELD BY SHUT-IN CAPABLE WELLS";
-    if (term.status === "UNKNOWN") return "TERM UNKNOWN - fails production test";
-    return "LISTED" + (term.estimated ? " (ESTIMATED)" : "");
+  // No number of nonproducing candidates establishes capability. In-term commitments
+  // independently hold for the CA term under the owner's Dec 30 screening rule.
+  // Keep the Dec 30 screen disposition separate from the verification label.
+  // In particular, CHECK can appear both on and off the original list.
+  function screenDecision(term, setAside, held, cas, reviewWells) {
+    if (setAside) return {bucket:"aside", label:"CHECK - SET ASIDE"};
+    if (term.status === "FUTURE") return {bucket:"future", label:"NOT YET EFFECTIVE"};
+    if (term.status === "IN" && !term.estimated) return {bucket:"held", label:"HELD BY TERM"};
+    if (Array.from(held.values()).some(Boolean)) return {bucket:"held", label:"HELD BY PRODUCTION"};
+    if (term.status === "IN") return {bucket:"held", label:"CHECK - TERM END"};
+    if (cas && cas.length) return {bucket:"held", label:cas.some(function (c) { return !c.term.estimated; }) ? "HELD BY CA IN TERM" : "CHECK - CA TERM", caTerm:true};
+    if (held.size || (reviewWells && reviewWells.length)) return {bucket:"review", label:"CHECK - SHUT-IN CAPABILITY"};
+    if (term.status === "UNKNOWN") return {bucket:"unknown", label:"CHECK - TERM UNKNOWN"};
+    return {bucket:"listed", label:"LISTED - CHECK"};
   }
-  function bucketOf(result) {
-    return result.indexOf("LISTED") === 0 ? "listed" : result.indexOf("TERM UNKNOWN") === 0 ? "unknown" :
-      result === "NOT YET EFFECTIVE" ? "future" : result === "SET ASIDE" ? "aside" : result.indexOf("PUT BACK") !== -1 ? "putback" : "held";
+  function conclude(term, setAside, held, cas, reviewWells) {
+    return screenDecision(term, setAside, held, cas, reviewWells).label;
   }
 
-  // BLM SRPs read Dec 29, 2026 via reports.blm.gov/iReport/MLRS/122/?sn=%22SERIAL%22.
-  // ONRR A links only. These are historical review flags, never inputs to a hold.
-  var srpEligibility = "ELIGIBLE for the 2-year extension (election not verified)";
+  var capabilityRule = "§3107.23 — Review each well for capability to produce oil or gas in paying quantities. Check any certified notice and suspension. " +
+    "§3107.22 applies only after cessation on a production-extended lease without a capable well. Qualifying drilling or reworking must start within 60 calendar days of cessation and continue diligently.";
+  var timingRule = "§3107.31(a) timing unverified — Confirm continued commitment, a general allocation provision and actual production in paying quantities from the covered formation before this lease’s expiration date. Reported volumes alone do not establish economics or timing.";
+  var unitRule = "§3107.31(b) unit activity unverified — Check the unit term, federal lease dates and actual commitment. Was a well drilled and completed on a committed unit lease and does it remain capable of paying production on a lease basis? This can extend expiring committed federal leases during the unit term even outside a PA. No automatic credit.";
+  var eliminationRule = "§3107.4 · Extension by elimination (automatic). Unless relinquished, a lease eliminated from a qualifying cooperative or unit plan or communitization or drilling agreement, or in effect at its termination, continues through the later of its original term or two years after effective elimination or termination, then while oil or gas is produced in paying quantities.";
+  var interestCheck = "Verify the authorized officer’s determination that the public interest requirement was satisfied.";
+  // Explicit effective events only. A PA closure by itself does not establish elimination
+  // from a unit. A two-year anniversary is a comparison date, never a finding of expiry.
+  function eliminationReview(event, originalEnd, publicInterest, relinquished) {
+    var when = recordedEnd(event), end = recordedEnd(originalEnd);
+    var two = when == null ? null : addYears(when, 2);
+    var excluded = relinquished === true || publicInterest === false;
+    return { anniversary: excluded || two == null ? "" : isoDay(two),
+      through: excluded || two == null || end == null ? "" : isoDay(Math.max(two, end)),
+      check: relinquished === true ? "Relinquished. No continuation under §3107.4." :
+        publicInterest === false ? "Public interest requirement not satisfied. No extension under §3107.4." :
+        publicInterest === true ? "Public interest confirmed by the authorized officer." : interestCheck };
+  }
+  function closedLinks(serial, term) {
+    var records = srpByLease[serial];
+    if (!records) return null;
+    return records.map(function (r) {
+      // Recorded expiration can include a later extension. Only use an explicit original end.
+      var dates = eliminationReview(r[1], term && term.originalEnd);
+      var comparison = dates.anniversary ? "Effective termination + 2 years: " + dates.anniversary + ". " +
+        (dates.through ? "Later date: " + dates.through + "." : "Original term end unrecorded. No final end inferred.") :
+        "No effective termination or elimination date shown. No two-year date calculated.";
+      if (r[3] === "PA") comparison += " PA closure alone does not establish unit elimination.";
+      return [r[0], dates.check, r[2], comparison];
+    });
+  }
+  // Manual SRPs are review flags only. Automatic pulls control every screening decision.
+  function manualSrpNote(serial) {
+    if (serial === "NMNM105308485") return "CHECK - SRP CONFLICT. A manually pulled SRP dated Dec 30, 2026 shows the case as Closed / PA terminated effective Aug 1, 2025. The automatic pulls do not reflect this change. This case is flagged for review.";
+    if (serial === "NMNM105310264") return "CHECK - SUSPENSION. A manually pulled SRP dated Dec 29, 2026 shows “Lease Suspended: Yes.” The automatic pulls provide no suspension type, approval, dates or lift information. This lease is flagged for review.";
+    return "";
+  }
+  function addManualSrpNote(entry) {
+    var flag = manualSrpNote(entry.serial);
+    if (!flag) return;
+    // Cards show the flag separately. Search and CSV use the complete note.
+    if (entry.baseNote == null) entry.baseNote = entry.note;
+    entry.note = [entry.note, flag].filter(Boolean).join(" ");
+  }
+
+  function closedNote(records) {
+    return records ? [eliminationRule, records[0][1]].concat(records.map(function (r) {
+      return "SRP 2026-12-29. " + r[2] + " " + r[3];
+    })).join(" ") : "";
+  }
+  // Historical SRP observations, one row per unique ONRR A link: serial, effective
+  // termination (blank if absent), source record, case type. No action-date substitution.
   var srpByLease = {
   "NMNM105555869": [
     [
       "NMNM105364897",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105364897 \u00b7 CLOSED. Effective 2021-04-02 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2021-04-02. Case closed date not shown. Cessation 2021-04-02. Extension end 2023-04-02 from effective termination.",
-      "2023-04-02 from cessation + 2 years. Passed by 2026-12-29."
+      "2021-04-02",
+      "NMNM105364897 · CLOSED. Effective 2021-04-02 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2021-04-02. Case closed date not shown. Cessation 2021-04-02.",
+      "PA"
     ],
     [
       "NMNM105392404",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105392404 \u00b7 CLOSED. Effective 2023-07-26 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-07-26. Case closed date not shown. Cessation 2023-07-26. Extension end 2025-07-26 from effective termination.",
-      "2025-07-26 from cessation + 2 years. Passed by 2026-12-29."
+      "2023-07-26",
+      "NMNM105392404 · CLOSED. Effective 2023-07-26 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-07-26. Case closed date not shown. Cessation 2023-07-26.",
+      "PA"
     ]
   ],
   "NMNM105467397": [
     [
       "NMNM105372556",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105372556 \u00b7 CLOSED. Effective 2009-01-22 (bulk MLRS), term end not shown. Termination action 2014-01-22, effective not shown. Case closed date 2016-02-22. Cessation not shown. Extension end 2016-01-22 from termination action.",
-      "2016-01-22 from termination only + 2 years. Passed by 2026-12-29."
+      "",
+      "NMNM105372556 · CLOSED. Effective 2009-01-22 (bulk MLRS), term end not shown. Termination action 2014-01-22, effective not shown. Case closed date 2016-02-22. Cessation not shown.",
+      "PA"
     ]
   ],
   "NMNM105703479": [
     [
       "NMNM105418714",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105418714 \u00b7 CLOSED. Effective 1996-05-01 (bulk MLRS), term end not shown. Termination action 1998-11-30, effective not shown. Case closed date 2008-03-06. Cessation not shown. Extension end 2000-11-30 from termination action.",
-      "2000-11-30 from termination only + 2 years. Passed by 2026-12-29."
+      "",
+      "NMNM105418714 · CLOSED. Effective 1996-05-01 (bulk MLRS), term end not shown. Termination action 1998-11-30, effective not shown. Case closed date 2008-03-06. Cessation not shown.",
+      "CA"
     ]
   ],
   "NMNM105414779": [
     [
       "NMNM105445694",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105445694 \u00b7 CLOSED. Effective 2023-06-29 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-06-29. Case closed date not shown. Cessation 2023-06-29. Extension end 2025-06-29 from effective termination.",
-      "2025-06-29 from cessation + 2 years. Passed by 2026-12-29."
+      "2023-06-29",
+      "NMNM105445694 · CLOSED. Effective 2023-06-29 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-06-29. Case closed date not shown. Cessation 2023-06-29.",
+      "PA"
     ]
   ],
   "NMNM105318028": [
     [
       "NMNM105447721",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105447721 \u00b7 CLOSED. Effective 2015-10-13 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2015-10-13. Case closed date not shown. Cessation 2015-10-13. Extension end 2017-10-13 from effective termination.",
-      "2017-10-13 from cessation + 2 years. Passed by 2026-12-29."
+      "2015-10-13",
+      "NMNM105447721 · CLOSED. Effective 2015-10-13 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2015-10-13. Case closed date not shown. Cessation 2015-10-13.",
+      "PA"
     ]
   ],
   "NMNM105507050": [
     [
       "NMNM105447721",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105447721 \u00b7 CLOSED. Effective 2015-10-13 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2015-10-13. Case closed date not shown. Cessation 2015-10-13. Extension end 2017-10-13 from effective termination.",
-      "2017-10-13 from cessation + 2 years. Passed by 2026-12-29."
+      "2015-10-13",
+      "NMNM105447721 · CLOSED. Effective 2015-10-13 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2015-10-13. Case closed date not shown. Cessation 2015-10-13.",
+      "PA"
     ]
   ],
   "NMNM105470884": [
     [
       "NMNM105560450",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105560450 \u00b7 CLOSED. Effective 2023-03-02 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-03-02. Case closed date not shown. Cessation 2023-03-02. Extension end 2025-03-02 from effective termination.",
-      "2025-03-02 from cessation + 2 years. Passed by 2026-12-29."
+      "2023-03-02",
+      "NMNM105560450 · CLOSED. Effective 2023-03-02 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-03-02. Case closed date not shown. Cessation 2023-03-02.",
+      "PA"
     ]
   ],
   "NMNM105411902": [
     [
       "NMNM105684015",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105684015 \u00b7 CLOSED. Effective 2004-06-17 (bulk MLRS), term end not shown. Termination action 2009-06-17, effective not shown. Case closed date 2010-04-15. Cessation not shown. Extension end 2011-06-17 from termination action.",
-      "2011-06-17 from termination only + 2 years. Passed by 2026-12-29."
+      "",
+      "NMNM105684015 · CLOSED. Effective 2004-06-17 (bulk MLRS), term end not shown. Termination action 2009-06-17, effective not shown. Case closed date 2010-04-15. Cessation not shown.",
+      "PA"
     ]
   ],
   "NMNM105508707": [
     [
       "NMNM105684015",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105684015 \u00b7 CLOSED. Effective 2004-06-17 (bulk MLRS), term end not shown. Termination action 2009-06-17, effective not shown. Case closed date 2010-04-15. Cessation not shown. Extension end 2011-06-17 from termination action.",
-      "2011-06-17 from termination only + 2 years. Passed by 2026-12-29."
+      "",
+      "NMNM105684015 · CLOSED. Effective 2004-06-17 (bulk MLRS), term end not shown. Termination action 2009-06-17, effective not shown. Case closed date 2010-04-15. Cessation not shown.",
+      "PA"
     ]
   ],
   "NMNM105466646": [
     [
       "NMNM105684837",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105684837 \u00b7 CLOSED. Effective 2023-05-19 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-05-19. Case closed date not shown. Cessation 2023-05-19. Extension end 2025-05-19 from effective termination.",
-      "2025-05-19 from cessation + 2 years. Passed by 2026-12-29."
+      "2023-05-19",
+      "NMNM105684837 · CLOSED. Effective 2023-05-19 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 2023-05-19. Case closed date not shown. Cessation 2023-05-19.",
+      "PA"
     ]
   ],
   "NMNM105316173": [
     [
       "NMNM105685865",
-      "HIGHEST TERMINATION RISK",
-      "NMNM105685865 \u00b7 CLOSED. Effective 1993-02-26 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 1993-02-26. Case closed date not shown. Cessation 1993-02-26. Extension end 1995-02-26 from effective termination.",
-      "1995-02-26 from cessation + 2 years. Passed by 2026-12-29."
+      "1993-02-26",
+      "NMNM105685865 · CLOSED. Effective 1993-02-26 (bulk MLRS), term end not shown. Termination action 2024-10-21, effective 1993-02-26. Case closed date not shown. Cessation 1993-02-26.",
+      "PA"
     ]
   ],
   "NMNM105558798": [
     [
       "NMNM105760445",
-      "CLOSER LOOK",
-      "NMNM105760445 \u00b7 CLOSED. Effective 2019-11-01 (bulk MLRS), term end not shown. Termination action not shown, effective not shown. Case closed date not shown. Cessation not shown. Last action 2025-06-17 AGREEMENT / PA APPROVED, REJECTED/DENIED.",
-      "No termination or cessation date. Extension end unknown."
+      "",
+      "NMNM105760445 · CLOSED. Effective 2019-11-01 (bulk MLRS), term end not shown. Termination action not shown, effective not shown. Case closed date not shown. Cessation not shown. Last action 2025-06-17 AGREEMENT / PA APPROVED, REJECTED/DENIED.",
+      "CA"
     ],
     [
       "NMNM105760528",
-      "CLOSER LOOK",
-      "NMNM105760528 \u00b7 CLOSED. Effective 2018-05-01 (bulk MLRS), term end not shown. Termination action not shown, effective not shown. Case closed date not shown. Cessation not shown. Last action 2025-06-17 AGREEMENT / PA APPROVED, REJECTED/DENIED.",
-      "No termination or cessation date. Extension end unknown."
+      "",
+      "NMNM105760528 · CLOSED. Effective 2018-05-01 (bulk MLRS), term end not shown. Termination action not shown, effective not shown. Case closed date not shown. Cessation not shown. Last action 2025-06-17 AGREEMENT / PA APPROVED, REJECTED/DENIED.",
+      "CA"
     ]
   ]
 };
@@ -1117,12 +1162,13 @@
   }
   function allocationBasis(e, record) {
     var producing=Array.from(e.heldWells.values()).some(Boolean);
-    var via=producing ? "HELD BY ALLOCATED PRODUCTION" : e.heldWells.size ?
-      "Documented shut-in capability" : "CA term through " + e.term.end + (e.term.estimated ? " (estimated)" : "");
+    var via=producing ? "HELD BY ALLOCATED PRODUCTION" : (e.term.estimated ? "CHECK - computed CA term end " : "CA term through ") + e.term.end;
     var route = e.kind==="UNIT" ? " through PA " + e.through.join(", ") :
       e.kind==="PA" ? " within unit " + e.parent : "";
     return {agreement:e.serial, kind:e.kind, via:via, review:record.review,
-      text:via+" via "+e.kind+" "+e.serial+route+". No ONRR commitment for this pair. "+allocationNote(record)};
+      text:via+" via "+e.kind+" "+e.serial+route+"."+
+        (!producing && e.term.estimated ? " No CA end date was recorded. Check the CA SRP." : "")+
+        " No ONRR commitment for this pair. "+allocationNote(record)};
   }
   function buildHolding(prep, data, agreements, pas, options) {
     options = options || {};
@@ -1135,7 +1181,12 @@
     acc = Object.assign({}, acc, { pending: pendingDecisions });
     var parents = data.parents || {};
     var wells = prep.formationWells || new Map();
-    var elig = new Map(), holdPoints = [];
+    var elig = new Map(), holdPoints = [], taPoints = [];
+    var reviewedPairs = new Map();
+    allocationInput.records.forEach(function (r) {
+      if (!reviewedPairs.has(r.lease)) reviewedPairs.set(r.lease, []);
+      reviewedPairs.get(r.lease).push(r);
+    });
     var result = { data: data, accuracy: acc, cases: new Map(), options: options };
 
     function poolOf(id) {
@@ -1150,10 +1201,25 @@
     }
     function poolBlank(id) { return id == null || String(id).trim() === "" || String(id) === "0"; }
     prep.byApi.forEach(function (w) {
+      if ((w.type === "Oil" || w.type === "Gas") && (w.status === TA || w.status === TA + " (expired)")) taPoints.push(w);
       var e = eligiblePools(acc.wells[w.api], w, poolName, (prep.idleWells || {})[w.api]);
       if (e.prod.length || e.cap.length) { elig.set(w.api, e); holdPoints.push(w); }
     });
-    var holdIdx = prep.makeIndex(holdPoints);
+    var holdIdx = prep.makeIndex(holdPoints), taReviewIdx = prep.makeIndex(taPoints);
+    function reviewCapability(entry, geom, bbox) {
+      var bucket = entry.bucket;
+      if (entry.heldWells.size || bucket === "aside" || bucket === "future") return;
+      var quiet = entry.reviewWells;
+      var ta = entry.taReview = (bbox ? hitsInside(taReviewIdx, geom, bbox) : []).map(function (w) {
+        return w.api + (w.status === TA ? " (TA)" : " (TA status expired)");
+      });
+      if (!quiet.length && !ta.length) return;
+      var parts = [];
+      if (quiet.length) parts.push((quiet.length === 1 ? "Single shut-in candidate, priority review" : "Shut-in candidates") + " — " + quiet.join(", ") + ".");
+      if (ta.length) parts.push("TA location screen only — " + ta.join(", ") + ". Check the completion and TA order.");
+      entry.capability = parts.join(" ") + " " + capabilityRule;
+      entry.note = [entry.note, entry.capability].filter(Boolean).join(" ");
+    }
 
     // Points only: a horizontal or directional well offers the completions whose own recorded bottom hole is inside.
     // Vertical and undeflected wells offer all their completions. A blank bottom-hole pool stands for the current ones.
@@ -1178,7 +1244,7 @@
       }
       return formationMatch(bound, single, parents, options);
     }
-    // Producing completions first; a shut-in capable one only if no producing completion matches.
+    // Producing completions first; a shut-in review candidate only if no producing completion matches.
     function judge(c, spec, bound, w, pools) {
       var ev = null;
       if (pools.prod.length) {
@@ -1281,30 +1347,44 @@
           evidence.push(ev);
         });
       });
-      evidence.forEach(function (e) { if (e.match === "match") held.set(e.api, !!held.get(e.api) || e.producing); });
+      var quiet = new Set();
+      evidence.forEach(function (e) {
+        if (e.match !== "match") return;
+        if (e.producing) held.set(e.api, true);
+        else quiet.add(e.api);
+      });
+      held.forEach(function (_, api) { quiet.delete(api); });
       var term = caseTerm(f.properties, kind, s, acc, today);
       // Pending or filed cases were excluded by isAuthorized. Evidence collected on a
       // future case is for review only and cannot pass a hold to any lease.
       if (term.status === "FUTURE" || (s === acc.bigEddyUnit && !Array.from(held.values()).some(Boolean))) held.clear();
+      var decision = screenDecision(term, acc.setAside[s], held, null, Array.from(quiet));
       var entry = {
         serial: s, kind: kind, type: c.type, source: c.source, name: c.name, formation: spec, parent: c.parent || null,
         unitBound: bound, evidence: evidence, heldWells: held, term: term, feature: f,
         unresolved: evidence.some(function (e) { return e.match === "unresolved"; }),
-        result: conclude(term, acc.setAside[s], held, null), note: "", pending: acc.pending[s] || ""
+        reviewWells: Array.from(quiet).sort(), bucket: decision.bucket, result: decision.label, note: "", pending: acc.pending[s] || ""
       };
       entry.held = held.size > 0;
       if (acc.setAside[s]) entry.note = "Set aside: " + acc.setAside[s] + (held.size ? " OCD volumes show " + firstWell(evidence) + " in its formation." : "");
       else if (term.status === "FUTURE") entry.note = "No hold before " + term.eff + ". Leases stand on their own or on other effective agreements.";
-      else if (!held.size) entry.note = undecidedNote(c, entry, offPoint, inside.size);
+      else if (!held.size) {
+        entry.note = undecidedNote(c, entry, offPoint, inside.size);
+        // Propagate only the original unresolved links, not all CHECK labels.
+        entry.needsEvidence = !!entry.note;
+      }
       if (s === acc.bigEddyUnit) entry.note += " Big Eddy §3 bound applied. §§2, 11–12 and 19 do not establish automatic unit contraction when a PA closes. No specific tract removal verified.";
+      verificationNote(entry);
+      reviewCapability(entry, f.geometry, bbox);
+      addManualSrpNote(entry);
       result.cases.set(s, entry);
     }
     function firstWell(evidence) {
       var e = evidence.filter(function (x) { return x.match === "match"; }).sort(function (a, b) { return b.producing - a.producing; })[0];
-      return e.name + (e.producing ? " producing" : " shut in but capable");
+      return e.name + (e.producing ? " producing" : " a shut-in candidate");
     }
     function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
-    // Why a case that fails the production test cannot be decided. Empty when it is simply not held.
+    // Retain the specific completion, pool, unit and survey evidence for each open question.
     function undecidedNote(c, entry, offPoint, insideCount) {
       var o = [], raw = entry.formation.raw || "", open = entry.evidence.filter(function (e) { return e.match === "unresolved"; });
       if (open.length && !usableFormation(entry.formation)) {
@@ -1313,8 +1393,8 @@
           /WATERFLOOD|SEC REC|SECONDARY/i.test(raw) ? '"' + raw + '" is a recovery method, not a formation.' :
           '"' + raw + '" is a field name or broad label, not a formation the matcher can use.');
         var units = new Set(open.filter(function (e) { return e.unit; }).map(function (e) { return e.api; })).size;
-        if (insideCount) o.push(plural(insideCount, "producing or shut-in capable well") + (insideCount === 1 ? " is" : " are") + " inside by take point.");
-        if (units) o.push(plural(units, "more well") + " would count through a spacing unit at least 90% inside.");
+        if (insideCount) o.push(plural(insideCount, "producing well or shut-in candidate") + (insideCount === 1 ? " is" : " are") + " inside by take point.");
+        if (units) o.push(plural(units, "additional well") + (units === 1 ? " has" : " have") + " a spacing unit at least 90% inside.");
       } else if (open.length) {
         var b = entry.unitBound && entry.unitBound.raw || "";
         if (open.some(function (e) { return e.why === "unit bound unresolved"; }))
@@ -1342,7 +1422,55 @@
         if (ev && ev.match === "match") o.push(w.name + (ev.producing ? " produces" : " is completed") + " in " + ev.poolName + ", which matches, but the bottom hole recorded inside this case belongs to another completion.");
       });
       if (acc.notes[entry.serial]) o.push(acc.notes[entry.serial]);
-      return o.length ? "Not decided: " + o.join(" ") : "";
+      return o.join(" ");
+    }
+    function verificationNote(e) {
+      var term = e.term, bucket = e.bucket, kind = e.kind, lease = kind === "LEASE";
+      var missing = !lease && !usableFormation(e.formation);
+      var bound = kind === "PA" && !usableFormation(e.unitBound);
+      var source = kind === "UNIT" ? "unit agreement" : kind === "PA" ? "PA schedule and parent unit agreement" : "communitization agreement";
+      var parts = [], evidence = e.note, raw = e.formation && e.formation.raw;
+      // A qualifying production match or recorded effective date stands independently
+      // of unused computed dates and any additional inconclusive well matches.
+      if (bucket === "future" || (bucket === "held" && e.heldWells.size)) return;
+      if (bucket === "listed") parts.push("No qualifying production was credited from the bulk data. This finding is not verified against the register. Check the current Serial Register Page (SRP) and production records.");
+      if (bucket === "unknown" && (missing || bound || e.unresolved)) e.result = "CHECK - FORMATION";
+      if (!/\bCHECK\b/.test(e.result) && !e.needsEvidence) return;
+      if (!/\bCHECK\b/.test(e.result)) e.result = "CHECK - PRODUCTION EVIDENCE";
+      if (bucket === "aside") {
+        parts.push(evidence, "Check the current SRP and the case file to reconcile the effective and end dates.");
+        evidence = "";
+      }
+      if (missing) {
+        if (e.unresolved) { parts.push(evidence); evidence = ""; }
+        else parts.push(raw ? 'The formation field reads "' + raw + '" and gives no usable formation.' : "No case formation is recorded.");
+        parts.push("The formation-specific production test could not run. Check the " + source + " for the covered formations.");
+      }
+      if (bound) {
+        if (!/parent unit/i.test(evidence)) parts.push(e.parent ? "The formation limits for parent unit " + e.parent + " are unavailable." : "The parent unit is unidentified.");
+        parts.push("The map could not test completions against the parent unit’s formation limits. Check the PA schedule and unit agreement for the parent unit and its covered formations.");
+      }
+      if (e.unresolved && !missing && (!bound || e.evidence.some(function (x) { return x.why === "formation unresolved"; }))) {
+        if (bucket === "aside") parts.push('The completion records do not resolve the unit interval "' + raw + '".');
+        parts.push("Check the " + source + " against the completion records for producing intervals and depths.");
+      }
+      if (e.needsEvidence && !lease && (!e.unresolved || /bottom hole|partial overlap|take point inside|only partly drawn/i.test(evidence))) {
+        parts.push("Check the spacing plat and completion survey for the well location and producing take points.");
+      }
+      if (evidence) parts.push(evidence);
+      if (bucket === "review") parts.push("Shut-in capability remains unverified. Check the well tests and production records for paying quantities.");
+      if (term.status === "UNKNOWN" && bucket !== "aside") {
+        if (bucket === "unknown" && !e.needsEvidence && !missing && !bound) {
+          parts.push(e.evidence && e.evidence.length ? "No eligible completion matched the case formation." : "The screen found no eligible completion to compare.");
+        }
+        parts.push((term.eff ? "The term end is missing." : "The effective date and term end are missing.") +
+          " Check the SRP" + (lease ? "" : " and the " + source) + " for the applicable dates.");
+      }
+      if (term.estimated && bucket !== "aside") {
+        parts.push("The " + (lease ? "lease" : "CA") + " term end " + term.end + " was computed from " + term.eff +
+          " using the standard " + (lease ? "10" : "2") + "-year term. No end date was recorded. Check the SRP for the actual term end.");
+      }
+      e.note = parts.filter(Boolean).join(" ");
     }
     (agreements || []).forEach(function (f) { addCase(f, false); });
     (pas || []).forEach(function (f) { addCase(f, true); });
@@ -1351,25 +1479,29 @@
     var committed = links.byLease;
     // Leases: direct holding is not formation specific; a held agreement holds its leases; so does an authorized CA in its term.
     result.lease = function (f) {
-      var s = holdingSerial(f), bbox = geomBBox(f.geometry), held = new Map(), direct = 0;
+      var s = holdingSerial(f), bbox = geomBBox(f.geometry), held = new Map(), quiet = new Set();
       (bbox ? hitsInside(holdIdx, f.geometry, bbox) : []).forEach(function (w) {
         var pools = poolsInside(w, f.geometry, false);
-        if (!pools.prod.length && !pools.cap.length) return;
-        direct++;
-        held.set(w.api, pools.prod.length > 0);
+        if (pools.prod.length) held.set(w.api, true);
+        else if (pools.cap.length) quiet.add(w.api);
       });
-      var actualProduction = Array.from(held.values()).some(Boolean);
+      var actualProduction = held.size > 0;
       var agr = committed.get(s) || [], via = [];
       agr.forEach(function (e) {
         if (e.heldWells.size) via.push(e);
-        e.heldWells.forEach(function (p, api) { held.set(api, !!held.get(api) || p); });
+        e.heldWells.forEach(function (p, api) { if (p) held.set(api, true); });
+        if (!acc.setAside[e.serial] && !e.heldWells.size) (e.reviewWells || []).forEach(function (api) { quiet.add(api); });
       });
+      held.forEach(function (_, api) { quiet.delete(api); });
+      var reviewWells = Array.from(quiet).sort();
       var cas = agr.filter(function (e) { return e.kind === "CA" && e.term.status === "IN" && !acc.setAside[e.serial]; });
       var term = caseTerm(f.properties, "LEASE", s, acc, today);
-      var res = conclude(term, acc.setAside[s], held, cas), note = "", pending = acc.pending[s] || "";
-      if (!held.size) {
-        var open = agr.filter(function (e) { return !e.held && /^Not decided/.test(e.note); }).map(function (e) { return e.serial; });
-        if (open.length) note = "Not decided: committed to " + (open.length === 1 ? "a case" : "cases") + " that cannot be decided: " + open.join(", ") + ". If held, this lease comes off the list.";
+      var decision = screenDecision(term, acc.setAside[s], held, cas, reviewWells);
+      var res = decision.label, note = "", pending = acc.pending[s] || "", open = [];
+      if (!held.size && decision.bucket !== "held") {
+        open = agr.filter(function (e) { return !e.held && e.needsEvidence; }).map(function (e) { return e.serial; });
+        if (open.length) note = "Production is unresolved for " + open.join(", ") +
+          ". Check the linked agreement and completion records for a qualifying well and the lease SRP for commitment.";
         if (acc.notes[s]) note += (note ? " " : "") + acc.notes[s];
       }
       // Direct production is decided first by the existing take-point and completion test.
@@ -1380,21 +1512,51 @@
           if (record && (e.heldWells.size || cas.indexOf(e) !== -1)) allocationHolds.push(allocationBasis(e, record));
         });
       }
-      if (allocationHolds.length) {
-        if (res === "HELD BY PRODUCTION" && allocationHolds.some(function(h){return h.via === "HELD BY ALLOCATED PRODUCTION";})) res = "HELD BY ALLOCATED PRODUCTION";
-        if (/^Not decided/.test(note)) note = "";
-        note += (note ? " " : "") + allocationHolds.map(function (h) { return h.text; }).join(" | ");
+      // Preserve the original SRP cohort. Label agreement-only flow consistently,
+      // including ONRR and pre-existing mapped CA/PA routes. A quiet direct well
+      // cannot mask an allocation. Unit activity by itself supplies no new credit.
+      var timing = [], unitReview = [], caInTerm = [];
+      if (!actualProduction && res === "HELD BY PRODUCTION") {
+        via.forEach(function (e) {
+          if (e.kind === "CA" || e.kind === "PA" || e.through) {
+            var source = extra && extra.has(e.serial) ? "reviewed overlap" : e.source;
+            timing.push(e.kind + " " + e.serial + " (" + source + ")");
+          }
+        });
+        if (timing.length) {
+          res = "HELD BY ALLOCATED PRODUCTION";
+          note = "Production via " + timing.join(", ") + ". " + timingRule;
+        }
       }
-      var srp = srpByLease[s] || null, baseNote = note;
-      if (srp) note += (note ? " " : "") + srp.map(function (v) {
-        return "SRP 2026-12-29. Record: " + v[2] + " Backdated: " + v[3] + " " + v[1] + ". " + srpEligibility + ".";
-      }).join(" ");
-      return {
-        srp: srp, baseNote: baseNote, allocationHolds: allocationHolds,
+      if (decision.caTerm) {
+        caInTerm = cas.map(function (e) { return e.serial; });
+        note = "The screen keeps this lease off the list during the CA term. " + cas.map(function (e) {
+          return e.serial + (e.term.estimated ? " computed end " : " recorded end ") + e.term.end +
+            " · " + (extra && extra.has(e.serial) ? "reviewed overlap" : e.source) + ".";
+        }).join(" ") + (cas.some(function (e) { return e.term.estimated; }) ?
+          " The map computed each missing CA end date using the two-year term. Check the CA SRP for the recorded dates." : "") +
+          " The CA term alone gives no further extension.";
+      }
+      var pairs = reviewedPairs.get(s);
+      if (pairs && pairs.every(function (r) { return r.kind === "UNIT"; })) {
+        unitReview = pairs.map(function (r) { return r.agreement; });
+        note = [note, unitRule, pairs.map(function (r) {
+          return r.agreement + " · " + evidenceText(r);
+        }).join(" ")].filter(Boolean).join(" ");
+      }
+      var srp = closedLinks(s, term);
+      var entry = {
+        srp: srp, allocationHolds: allocationHolds, reviewWells: reviewWells, timing: timing, unitReview: unitReview,
         serial: s, kind: "LEASE", source: "", formation: null, term: term, result: res, heldWells: held, note: note, pending: pending,
-        caInTerm: res.indexOf("CA IN TERM") !== -1 ? cas.map(function (e) { return e.serial; }) : [],
-        agreementOnly: allocationHolds.length ? "ALLOCATION" : !direct && via.length ? (via.some(function (e) { return e.source === "ONRR"; }) ? "ONRR" : "OVERLAP FALLBACK") : ""
+        caInTerm: caInTerm, bucket: decision.bucket, needsEvidence: !!open.length,
+        agreementOnly: allocationHolds.length ? "ALLOCATION" : !actualProduction && via.length && res.indexOf("PRODUCTION") !== -1 ? (via.some(function (e) { return e.source === "ONRR"; }) ? "ONRR" : "OVERLAP FALLBACK") : ""
       };
+      verificationNote(entry);
+      reviewCapability(entry, f.geometry, bbox);
+      entry.baseNote = entry.note;
+      entry.note = [entry.baseNote, allocationHolds.map(function(h) { return h.text; }).join(" | "), closedNote(srp)].filter(Boolean).join(" ");
+      addManualSrpNote(entry);
+      return entry;
     };
     return result;
   }
@@ -1428,9 +1590,9 @@
     var holding = prep.holding;
     if (!holding) throw new Error("Holding results are not built");
     var today = opts.today || new Date();
-    var buckets = { future: [], listed: [], putback: [], unknown: [], aside: [] };
+    var buckets = { future: [], listed: [], review: [], unknown: [], aside: [] };
     var considered = 0, excludedDisposition = 0, categoryTotal = 0, held = 0, results = {};
-    var out = { taOnly: 0, operatorFlag: 0, confirmed: 0, estimated: 0, agreementHeldOnrr: 0, agreementHeldFallback: 0, agreementHeldAllocation: 0, allocations: [], heldByCaTerm: 0 };
+    var out = { check: [], timing: [], caTerm: [], units: [], capability: [], taOnly: 0, operatorFlag: 0, confirmed: 0, estimated: 0, agreementHeldOnrr: 0, agreementHeldFallback: 0, agreementHeldAllocation: 0, allocations: [], heldByCaTerm: 0 };
     features.forEach(function (f) {
       if (opts.predicate && !opts.predicate(f)) return;
       categoryTotal++;
@@ -1440,12 +1602,16 @@
       var r = opts.leases ? holding.lease(f) : holding.cases.get(holdingSerial(f));
       if (!r) throw new Error("Holding result missing for " + holdingSerial(f));
       results[r.serial] = r.result;
-      var bucket = bucketOf(r.result);
+      var bucket = r.bucket, needsCheck = /\bCHECK\b/.test(r.result);
       if (r.agreementOnly === "ONRR") out.agreementHeldOnrr++;
       else if (r.agreementOnly === "ALLOCATION") out.agreementHeldAllocation++;
       else if (r.agreementOnly) out.agreementHeldFallback++;
-      if (r.result.indexOf("CA IN TERM") !== -1) out.heldByCaTerm++;
-      if (bucket === "held") { held++; if (!r.pending && !r.srp && !r.allocationHolds?.length) return; }
+      if (r.caInTerm && r.caInTerm.length) out.heldByCaTerm++;
+      if (bucket === "held") {
+        held++;
+        if (!needsCheck && !r.pending && !r.srp && !r.allocationHolds?.length && !r.caInTerm?.length &&
+            !r.timing?.length && !r.unitReview?.length && !r.capability) return;
+      }
       var idle = bbox ? idleDetail(prep, geom, bbox, today) : { idle: [], idleCount: 0, longestIdle: null };
       var activeHits = bbox ? hitsInside(prep.activeIdx, geom, bbox) : [];
       var row = {
@@ -1454,11 +1620,16 @@
         result: r.result, bucket: bucket, term: r.term, note: r.note, srp: r.srp, baseNote: r.baseNote, pending: r.pending, caInTerm: r.caInTerm || [],
         associationSource: r.source || "", allocationHolds: r.allocationHolds || [],
         formationStatus: opts.leases ? "" : !usableFormation(r.formation) ? "UNRESOLVED FORMATION" : r.unresolved && !r.held ? "UNRESOLVED WELL OR UNIT FORMATION" : "",
-        taOnly: activeHits.length === 0 && !r.heldWells.size && !!bbox && hitsInside(prep.taIdx, geom, bbox).length > 0,
+        taOnly: activeHits.length === 0 && !r.heldWells.size && !!r.taReview?.length,
+        capability: r.capability || "", timing: r.timing || [], unitReview: r.unitReview || [], reviewWells: r.reviewWells || [],
         operatorFlag: bbox ? operatorFlag(prep, geom, bbox, standing) : false,
-        holdingWell: bucket === "putback" ? prep.byApi.get(Array.from(r.heldWells.keys())[0]) : null,
         idle: idle.idle, idleCount: idle.idleCount, longestIdle: idle.longestIdle, feature: f
       };
+      if (needsCheck) out.check.push(row);
+      if (row.timing.length) out.timing.push(row);
+      if (row.unitReview.length) out.units.push(row);
+      if (row.caInTerm.length) out.caTerm.push(row);
+      if (row.capability) out.capability.push(row);
       if (row.allocationHolds.length) out.allocations.push(row);
       if (r.srp) (out.srp = out.srp || []).push(row);
       if (bucket === "held") { if (r.pending) (out.pendingHeld = out.pendingHeld || []).push(row); return; }
@@ -1468,18 +1639,20 @@
       if (row.taOnly) out.taOnly++;
       if (row.operatorFlag) out.operatorFlag++;
     });
-    // Confirmed cases first, then ESTIMATED; by serial within each.
+    // Recorded term ends first, then computed ends. Neither verifies production.
     Object.keys(buckets).forEach(function (k) {
       buckets[k].sort(function (a, b) {
         if (a.term.estimated !== b.term.estimated) return a.term.estimated ? 1 : -1;
         return a.serial < b.serial ? -1 : a.serial > b.serial ? 1 : 0;
       });
     });
-    out.allocations.sort(function(a,b){return a.serial.localeCompare(b.serial);});
+    [out.check, out.allocations, out.timing, out.units, out.caTerm, out.capability].forEach(function (rows) {
+      rows.sort(function(a,b){return a.serial.localeCompare(b.serial);});
+    });
     return Object.assign(out, {
       rows: buckets.listed, buckets: buckets, results: results, considered: considered, categoryTotal: categoryTotal,
       excludedDisposition: excludedDisposition, authorizedOnly: true, held: held, listed: buckets.listed.length,
-      putBack: buckets.putback.length, termUnknown: buckets.unknown.length, setAside: buckets.aside.length
+      capabilityOnly: buckets.review.length, termUnknown: buckets.unknown.length, setAside: buckets.aside.length
     });
   }
 
@@ -1577,7 +1750,7 @@
     if (!ncRestore || !ncPrefs.enabled || state.current) return;
     var view = ncRestore, pick = ncPrefs.pick;
     ncRestore = null;
-    if (["leases","cas","pas","idleRank","standing"].indexOf(view.category) < 0) return;
+    if (["leases","cas","pas","unitChecks","idleRank","standing"].indexOf(view.category) < 0) return;
     try {
       if (typeof freshAccuracy === "function") {
         try { await freshAccuracy(); } catch (e) { /* category loader handles the offline fallback */ }
@@ -1594,8 +1767,8 @@
       if (!pick || ncPrefs.pick !== pick || state.highlight || ncParked) return;
       c = state.current;
       var candidates = c.all || c.rows || [];
-      if (c.kind === "cases" && c.result) candidates = candidates.concat(c.result.pendingHeld || [],
-        c.result.srp || [], c.result.allocations || [], c.result.buckets.future, c.result.buckets.listed, c.result.buckets.putback, c.result.buckets.unknown, c.result.buckets.aside);
+      if (c.kind === "cases" && c.result) candidates = candidates.concat(c.result.check || [], c.result.pendingHeld || [],
+        c.result.srp || [], c.result.allocations || [], c.result.buckets.future, c.result.buckets.listed, c.result.capability, c.result.timing, c.result.caTerm, c.result.units, c.result.buckets.review, c.result.buckets.unknown, c.result.buckets.aside);
       var row = pick.category === view.category && candidates.find(function (r) {
         return c.kind === "cases" ? r.serial === pick.serial : r.api === pick.api;
       });
@@ -1854,6 +2027,7 @@
       "#nocap-list .nocap-tag{display:inline-block;margin-left:6px;padding:0 5px;border-radius:8px;background:#f3d7a1;color:#6a4300;font-weight:700;font-size:10.5px}" +
       "#nocap-list .nocap-bad{background:#f4c7c3;color:#7a1f1f}" +
       "#nocap-list .nocap-meta{color:#445;margin-top:1px}" +
+      "#nocap-list .nocap-srp-flag{color:#6a4300;background:#fff4da;border-left:3px solid #d08a20;padding:4px 6px;font-weight:600}" +
       "#nocap-foot{margin-top:8px;color:#445;font-size:11px}" +
       "#nocap-panel details{margin-top:3px}" +
       "#nocap-panel table{border-collapse:collapse;width:100%;margin-top:3px}" +
@@ -1918,9 +2092,9 @@
         prep.bottomCount.toLocaleString("en-US") + " wells have a usable bottom hole" +
         (prep.geomStats ? "; " + prep.geomStats.lateralNoBottom.toLocaleString("en-US") + " horizontal/directional wells have none and cannot hold a case" : "") +
         ". " : "") +
-      (prep.holding ? "Rules (Dec 29, 2026) term comes first. A recorded MLRS end date governs, then ONRR's; otherwise a standard term applies (10 years for leases, 2 years for CAs) and is marked ESTIMATED. Participating areas and units have no standard term. " +
-        "A case in its term is held. Past its term it needs an oil or gas well whose own completion is producing (OCD volumes show oil or gas in " + prep.holding.accuracy.producingSince + " or later, whether OCD labels the well Active or New) or qualifies under the shut-in rule with documented prior production. An Active label alone cannot hold a case. " +
-        "TA, plugged, cancelled, never-drilled, injection, disposal, water-supply, gas-storage and miscellaneous wells do not hold. A case held only by one well that is not producing is flagged NEEDS TO BE PUT BACK INTO PRODUCTION. " +
+      (prep.holding ? "Screening rules (Dec 30, 2026). The map uses a recorded MLRS end date first, then ONRR’s. If neither supplies an end date, it computes a standard term of 10 years for leases or 2 years for CAs. Participating areas and units have no standard term. CHECK flags missing evidence, computed term dates and every listing based on no credited production. Bulk data can lag the register. Check the current Serial Register Page (SRP) and production records. CHECK leaves list membership unchanged. " +
+        "The production screen uses oil or gas reported from " + prep.holding.accuracy.producingSince + " onward for an Active or New completion. It excludes plugged, cancelled, never-drilled, injection, disposal, water-supply, gas-storage and miscellaneous wells. " +
+        "Shut-in history and temporary abandonment (TA) require individual review. " + capabilityRule + " " + timingRule + " " + unitRule + " " + eliminationRule + " " + interestCheck + " " +
         "An Authorized CA in its term holds its committed leases from its effective date. CAs, units and participating areas require a completion in one of their formations; participating areas must also be within their unit's formations. Leases are not formation specific. " +
         "ONRR commitments and the existing 98% fallback remain separate from the Dec 30 allocation review. Direct production takes priority. CA tracts and qualifying PAs can receive allocated production. Unit allocation follows the applicable PA. A CA term hold is shown separately. Overlap percentages measure area only. A fully drawn spacing unit at least 90% inside a case with a matching completion also counts. " +
         asOfText(prep.holding.accuracy) + (prep.holding.accuracy.asOf ? "; completion file dated " + prep.holding.accuracy.asOf.completionFile : "") + ". " : "") +
@@ -1936,12 +2110,16 @@
 
   var CASE_CHIPS = [
     ["listed", "Listed"],
-    ["putback", "Needs to be put back into production"],
+    ["check", "CHECK"],
+    ["capability", "Shut-in / TA review"],
+    ["units", "Unit activity"],
+    ["timing", "Allocation timing"],
+    ["caTerm", "CA term"],
     ["unknown", "Term unknown"],
     ["aside", "Set aside"],
     ["pending", "Owner decision pending"],
     ["future", "Not yet effective"],
-    ["allocations", "Reviewed agreement holds"],
+    ["allocations", "Reviewed agreements"],
     ["srp", "Closed agreements · leases"]
   ];
   function termText(row) {
@@ -1949,7 +2127,8 @@
     if (row.bucket === "future") return "EFFECTIVE FROM " + t.eff;
     if (row.bucket === "aside") return "TERM SET ASIDE";
     if (t.status === "UNKNOWN") return "TERM UNKNOWN";
-    return (t.estimated ? "ESTIMATED · standard term " : "RECORDED END DATE · ") + (t.status === "IN" ? "runs to " : "ended ") + t.end;
+    if (t.estimated) return "COMPUTED TERM END · " + t.end;
+    return "RECORDED END DATE · " + t.end;
   }
 
   // Each renderer owns a display order. Source rows remain in the verified order
@@ -2033,7 +2212,7 @@
   }
 
   function ncCaseLookup(row,prep) {
-    var fields=[row.serial,row.name].concat(row.caInTerm), ops=new Set();
+    var fields=[row.serial,row.name,row.result,row.note].concat(row.caInTerm), ops=new Set();
     if (row.pending) fields.push(row.pending);
     row.allocationHolds.forEach(function(h){ fields.push(h.agreement, h.kind, h.text); });
     if (row.bucket === "listed") overlapsForSerial(row.serial).forEach(function(h){ fields.push(h.agreement,h.basis); });
@@ -2043,7 +2222,7 @@
       fields.push(w.api,w.name);
       if (w.operator) ops.add(w.operator);
     }
-    add(row.holdingWell);
+    row.reviewWells.forEach(function (api) { add(prep.byApi.get(api)); });
     row.idle.forEach(function(w){add(prep.byApi.get(w.api) || w);});
     var geom=row.feature.geometry, bbox=geomBBox(geom);
     if (bbox) {
@@ -2059,23 +2238,28 @@
     clearIdleChrome();
     var list = panel.querySelector("#nocap-list");
     list.textContent = "";
-    var views = Object.assign({ srp: result.srp || [], allocations: result.allocations || [] }, result.buckets);
-    views.pending = [].concat(result.pendingHeld || [], views.listed, views.putback, views.unknown, views.aside).filter(function (r) { return r.pending; });
+    var unitChecks = category === "unitChecks";
+    var views = Object.assign({ check: result.check, srp: result.srp || [], allocations: result.allocations || [], capability: result.capability,
+      units: result.units, timing: result.timing, caTerm: result.caTerm }, result.buckets);
+    views.pending = [].concat(result.pendingHeld || [], views.listed, views.review, views.unknown, views.aside).filter(function (r) { return r.pending; });
     // A category with nothing listed opens on the cases whose term is unknown rather than on an empty list.
-    bucket = bucket && views[bucket] && (bucket==="listed" || views[bucket].length) ? bucket : (!views.listed.length && views.unknown.length ? "unknown" : "listed");
+    bucket = unitChecks ? "check" : bucket && views[bucket] && (bucket==="listed" || views[bucket].length) ? bucket : (!views.listed.length && views.unknown.length ? "unknown" : "listed");
     var rows = views[bucket];
     state.current = { kind: "cases", category: category, bucket: bucket, rows: rows, result: result };
     panel.querySelector("#nocap-csv").disabled = rows.length === 0;
     var label = category === "leases" ? "leases" : category === "cas" ? "CAs" : "PAs";
-    panel.querySelector("#nocap-status").textContent =
-      result.listed + " " + label + " listed: " + result.confirmed + " confirmed, " + result.estimated + " ESTIMATED (of " + result.considered + " checked). " +
-      "Past term and not held by a producing or shut-in capable well. " +
-      "Fails the production test but term unknown (not counted as listed): " + result.termUnknown + ". Set aside: " + result.setAside +
+    var checkedListed = result.check.filter(function (r) { return r.bucket === "listed"; }).length;
+    panel.querySelector("#nocap-status").textContent = unitChecks ?
+      "CHECK covers " + result.check.length + " of " + result.considered + " authorized units. This review is separate from lease, CA and PA lists." :
+      result.listed + " of " + result.considered + " " + label + " listed (" + result.confirmed + " recorded term ends, " + result.estimated + " computed). " +
+      "CHECK covers " + result.check.length + " cases, including " + checkedListed + " listed. " +
+      (result.listed ? "Bulk data can lag the register. Check production for every listing. Listing alone does not establish expiration. " : "") +
+      "Term unknown: " + result.termUnknown + ". Set aside: " + result.setAside +
       (result.buckets.future.length ? ". Not yet effective: " + result.buckets.future.length : "") +
-      ". Held but NEEDS TO BE PUT BACK INTO PRODUCTION: " + result.putBack + ". TA-only: " + result.taOnly + "." +
-      (category === "leases" ? " Held by a CA in its term: " + result.heldByCaTerm + ". Held only through an agreement: " + result.agreementHeldOnrr +
-        " by ONRR record, " + result.agreementHeldAllocation + " by reviewed agreement, " + result.agreementHeldFallback + " by overlap fallback." : "") +
-      " Authorized cases only; " + result.excludedDisposition + " non-Authorized cases excluded.";
+      ". Awaiting capability determination: " + result.capabilityOnly + ". Review tabs may overlap." +
+      (category === "leases" ? " CA term basis: " + result.heldByCaTerm + ". Allocated production with timing to verify: " + result.timing.length +
+        ". Unit activity to verify: " + result.units.length + ". Reviewed agreements: " + result.agreementHeldAllocation + "." : "") +
+      " Authorized cases only. " + result.excludedDisposition + " others excluded.";
     if (category === "leases" || category === "pas") {
       var unit = prep.holding.cases.get(prep.holding.accuracy.bigEddyUnit);
       if (unit) {
@@ -2087,6 +2271,7 @@
     }
     var chips = panel.querySelector("#nocap-chips");
     CASE_CHIPS.forEach(function (pair) {
+      if (unitChecks && pair[0] !== "check") return;
       if (!views[pair[0]].length && pair[0] !== "listed") return;
       var b = el("button", { type: "button", class: "nocap-chip" + (pair[0] === bucket ? " nocap-chip-on" : ""), "data-nocap-bucket": pair[0] },
         pair[1] + " (" + views[pair[0]].length.toLocaleString("en-US") + ")");
@@ -2131,30 +2316,31 @@
         " · Idle wells: " + row.idleCount +
         (row.longestIdle == null ? "" : " · longest idle " + row.longestIdle + " days")));
       if (meta.operators) li.appendChild(el("div",{class:"nocap-meta nocap-operators"},"Well operators: "+meta.operators));
-      if (row.holdingWell) li.appendChild(el("div", { class: "nocap-meta" }, "Held only by " + row.holdingWell.name + " (" + row.holdingWell.apiRaw + "), which is not producing."));
-      if (row.caInTerm.length) li.appendChild(el("div", { class: "nocap-meta" }, "Held by CA in its term: " + row.caInTerm.join(", ")));
-      if (row.bucket === "listed") overlapsForSerial(row.serial).forEach(function(h) {
+      if (row.timing.length) top.appendChild(el("span", {class:"nocap-tag nocap-bad"}, "Verify timing"));
+      if (row.unitReview.length) top.appendChild(el("span", {class:"nocap-tag nocap-bad"}, "Unit review"));
+      if (row.capability && row.bucket !== "review") top.appendChild(el("span", {class:"nocap-tag"}, "Capability review"));
+      if (row.bucket === "listed" && !row.unitReview.length) overlapsForSerial(row.serial).forEach(function(h) {
         if (h.lease !== row.serial) return;
-        li.appendChild(el("div",{class:"nocap-meta"},"Reviewed " + h.kind + " " + h.agreement + " · no qualifying agreement hold. " + h.basis));
+        li.appendChild(el("div",{class:"nocap-meta"},"Reviewed " + h.kind + " " + h.agreement + " · the screen credited no agreement hold. " + h.basis));
       });
+      var flag = manualSrpNote(row.serial);
+      if (flag) li.appendChild(el("div", {class:"nocap-meta nocap-srp-flag"}, flag));
+      var base = row.baseNote == null ? row.note : row.baseNote;
+      if (base) li.appendChild(el("div", {class:"nocap-meta"}, base));
       if (row.srp) {
-        if (row.baseNote) li.appendChild(el("div", {class:"nocap-meta"}, row.baseNote));
+        li.appendChild(el("strong", {class:"nocap-meta"}, eliminationRule));
+        li.appendChild(el("div", {class:"nocap-meta"}, row.srp[0][1]));
         row.srp.forEach(function (v) {
-          li.appendChild(el("strong", {class:"nocap-meta"}, v[1] + " · SRP 2026-12-29 · flag only"));
-          var cards = el("div", {class:"nocap-meta"});
-          cards.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:.65em;overflow-wrap:anywhere";
-          cards.appendChild(el("div",null,"Record · " + v[2]));
-          cards.appendChild(el("div",null,"Backdated · " + v[3]));
-          li.appendChild(cards);
+          var card = el("div", {class:"nocap-meta", "data-closed-agreement":v[0]}, "SRP 2026-12-29 · " + v[2] + " " + v[3]);
+          card.style.overflowWrap = "anywhere";
+          li.appendChild(card);
         });
-        li.appendChild(el("div", {class:"nocap-meta"}, srpEligibility));
-      } else if (row.allocationHolds.length) {
-        row.allocationHolds.forEach(function (h) {
-          var line = el("div", {class:"nocap-meta", "data-srp-agreement":h.agreement}, h.text);
-          line.style.overflowWrap = "anywhere";
-          li.appendChild(line);
-        });
-      } else if (row.note) li.appendChild(el("div", { class: "nocap-meta" }, row.note));
+      }
+      row.allocationHolds.forEach(function (h) {
+        var line = el("div", {class:"nocap-meta", "data-srp-agreement":h.agreement}, h.text);
+        line.style.overflowWrap = "anywhere";
+        li.appendChild(line);
+      });
       if (row.pending) li.appendChild(el("div", { class: "nocap-meta" }, row.pending));
       var det = el("details");
       det.appendChild(el("summary", null, "Idle wells (" + row.idleCount + ")"));
@@ -2444,6 +2630,14 @@
       }
       prep = await ensureBottomPrepared();
       prep = await ensureHolding(prep);
+      if (category === "unitChecks") {
+        var unitFeatures = Array.from(prep.holding.cases.values()).filter(function (e) { return e.kind === "UNIT"; })
+          .map(function (e) { return e.feature; });
+        var unitResult = analyzeFeatures(unitFeatures, prep, state.standing, {});
+        renderCaseList(category, unitResult, prep, "check");
+        setBusy(false);
+        return unitResult;
+      }
       if (category === "pas") {
         var paData = null;
         try { paData = await ensureGlobal("NM_PARTICIPATING", "data/participating.js"); }
@@ -2775,6 +2969,7 @@
       ["leases", "Leases — no capable well"],
       ["cas", "CAs — no capable well"],
       ["pas", "PAs — no capable well"],
+      ["unitChecks", "Unit CHECK"],
       ["idleRank", "Idle wells - ranked"]
     ].forEach(function (pair) {
       var b = el("button", { type: "button", class: "nocap-btn", "data-nocap-run": pair[0] }, pair[1]);
@@ -2832,6 +3027,9 @@
     toCsv: toCsv,
     buildHolding: buildHolding,
     overlapsForSerial: overlapsForSerial,
+    eliminationReview: eliminationReview,
+    manualSrpNote: manualSrpNote,
+    closedNoteForSerial: function(serial) { return closedNote(closedLinks(serial)); },
     formationMatch: formationMatch,
     footerText: footerText,
     freshnessLine: freshnessLine,
