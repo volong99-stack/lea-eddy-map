@@ -742,7 +742,7 @@ function casePopup(p){
   const rows = [["Serial (CSE_NR)", p.nr],["Name", p.name],
     ["Lessee", "not in the bundled MLRS extract"],["Product", p.prod],["Commodity", p.cmmdty],
     ["Case type", p.type],["Disposition / status", p.disp],
-    ["Effective", p.eff],["Expires", p.exp],
+    ["Effective", p.eff],[/^(2999|3999)/.test(p.exp) ? "MLRS placeholder" : "MLRS end date", p.exp],
     ["Recorded acres", p.acres!=null? fmt(p.acres):null],
     ["Formation", p.frmtn],["Producing", p.prdcng]]
     .filter(r=>r[1]!=null && r[1]!=="")
@@ -2521,7 +2521,7 @@ for(const id of ["areaPhase","areaLength","areaEnd","areaPool","areaAuto","areaE
 </script>
 <script src="map2d-panels.js"></script>
 <script>window.NMMap2DPanelsUI=window.NMMap2DPanels.mount({map,getState:()=>state,styleGrid});</script>
-<script src="map-click-panel.js?v=20261230-allocation1"></script>
+<script src="map-click-panel.js?v=20261231-map4-check"></script>
 <script>
 // Addendum A–C mount. Accessors reuse the map's own data, readings and detail views.
 // The case-record call of a map click, shared with the lease & agreement search.
@@ -2764,7 +2764,7 @@ window.nmShowPoint=function(){};
 <script src="show-coordinates.js"></script>
 <script src="well-search.js"></script>
 <script>window.NMReferenceStage=window.NMReferenceStage||{wellStatus:async()=>null,geoPoints:()=>[],at:()=>[]};</script>
-<script src="no-capable-well.js?v=20261230-allocation1"></script>
+<script src="no-capable-well.js?v=20261231-map4-check"></script>
 <script src="spacing-units-layer.js"></script>
 <script>window.NMSpacingUnitsUI=window.NMSpacingUnits.mount({map});</script>
 </body>
