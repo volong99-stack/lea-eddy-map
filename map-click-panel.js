@@ -337,17 +337,30 @@ function mount(api){
    el("div","mcp-note","Source: "+(window.NM_STATE_LEASES?.provenance?.source||"NM State Land Office")+". No expiration date is supplied, and no web link to the SLO record is available here.",box);return;}
   const nr=(p.nr||"").trim();
   el("div","mcp-note","Source: BLM MLRS · "+(api.caseLabels?.[kind]||"case record"),box);
-  rows(box,[["Serial (CSE_NR)",nr],["Name",p.name],["Lessee","not in the bundled MLRS extract"],["Product",p.prod],["Commodity",p.cmmdty],["Case type",p.type],["Disposition / status",p.disp],["Effective",p.eff],["Expires",p.exp],["Recorded acres",acres],["Formation",p.frmtn],["Producing",p.prdcng]]);
+  rows(box,[["Serial (CSE_NR)",nr],["Name",p.name],["Lessee","not in the bundled MLRS extract"],["Product",p.prod],["Commodity",p.cmmdty],["Case type",p.type],["Disposition / status",p.disp],["Effective",p.eff],[/^(2999|3999)/.test(p.exp) ? "MLRS placeholder" : "MLRS end date",p.exp],["Recorded acres",acres],["Formation",p.frmtn],["Producing",p.prdcng]]);
   el("div","mcp-note",srpMapped(nr)?"Open BLM SRP opens the Serial Register Page for "+nr+" directly. If BLM shows its system notice, accept it once and the page follows.":"No BLM SRP route is mapped for this serial.",box);
-  const links=window.NMNoCapableWell?.overlapsForSerial?.(nr)||[];
+  const screen=window.NMNoCapableWell, verdict=screen?.state?.prep?.holding;
+  const links=screen?.overlapsForSerial?.(nr)||[];
+  let review=null;
+  if(verdict && kind==="leases"){
+   const feature=window.NM_LEASES?.features?.find(f=>f.properties.nr===nr&&screen.isAuthorized(f));
+   if(feature)review=verdict.lease(feature);
+  }else if(verdict)review=verdict.cases.get(nr);
+  const manualFlag=screen?.manualSrpNote?.(nr);
+  if(manualFlag)el("div","mcp-note",manualFlag,box).style.fontWeight="600";
+  if(review){
+   el("div","mcp-note",review.result,box);
+   const detail=review.baseNote??review.note;
+   if(detail)el("div","mcp-note",detail,box);
+  }
+  if(kind==="leases"){
+   const closed=screen?.closedNoteForSerial?.(nr);
+   if(closed)el("div","mcp-note",closed,box);
+   if(!verdict && (links.length||closed))el("div","mcp-note","Run the lease screen for current holding and review flags.",box);
+  }
   if(links.length){
    const source=el("div","mcp-note","Reviewed overlaps · BLM SRP findings · Dec 30, 2026",box);
    source.style.fontWeight="600";
-   const verdict=window.NMNoCapableWell?.state?.prep?.holding;
-   if(kind==="leases"&&verdict){
-    const feature=window.NM_LEASES?.features?.find(f=>f.properties.nr===nr&&window.NMNoCapableWell.isAuthorized(f));
-    if(feature)el("div","mcp-note",verdict.lease(feature).result,box);
-   }
    for(const link of links){
     const other=nr===link.lease?link.kind+" "+link.agreement:"Lease "+link.lease;
     const line=el("div","mcp-note",other+" · "+link.basis,box);
