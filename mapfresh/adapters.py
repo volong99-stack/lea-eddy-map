@@ -1,8 +1,12 @@
 """Lea/Eddy source projections. All writes are private staged candidates.
 
-This pass preserves the map's listings and all join/count invariants. A source
-edit requiring a coordinated rebuild of derived products fails closed. Neither
-the last successful check nor a count match establishes source equivalence.
+A pull may contain new keys. Validated new keys insert. Keys the pull does
+not mention stay, unchanged. A changed value keeps its prior version on the
+record; the map shows the latest valid version and never a second row for the
+same key. Well type and direction are the agency database labels. A horizontal
+well with no bottom-hole record is never stored as vertical. Counts, the
+roster inventory and the spud window that depend on a changed well roster are
+rebuilt in the same pass.
 """
 from collections import Counter, defaultdict
 import csv
@@ -106,55 +110,218 @@ def _date(ms):
 
 
 def _joined(old, new, layer):
-    require(len(old) == len(new), f"{layer}: {len(new):,} rows vs {len(old):,} installed")
-    if old.keys() != new.keys():
-        raise ValueError(f"{layer}: join mismatch, {len(old.keys() - new.keys())} missing, "
-                         f"{len(new.keys() - old.keys())} new identifiers")
+    """Additive key join. Exact key equality is not required.
+
+    `new` holds validated pull records. Keys only in `new` are inserts. Keys
+    only in `old` are absent from this pull and stay. Callers keep one record
+    per key and apply backfill or a versioned correction on the shared keys.
+    """
+    require(isinstance(old, dict) and isinstance(new, dict) and old,
+            f"{layer}: installed join is empty or unkeyed")
+    added = [key for key in new if key not in old]
+    absent = [key for key in old if key not in new]
+    return added, absent
+
+
+def _blank(value):
+    return value is None or value == ""
+
+
+def _well_parts(row):
+    require(isinstance(row, list) and len(row) in (14, 15) and isinstance(row[2], str),
+            "Installed well schema failed")
+    history = []
+    if len(row) == 15:
+        require(isinstance(row[14], list), "Well history schema failed")
+        history = row[14]
+    return row[:14], history
+
+
+def _project_well(a, g, old):
+    """Project one agency feature. Type and direction stay the database labels."""
+    api = a["id"]
+    require(isinstance(api, str) and re.fullmatch(r"30-0(15|25)-\d{5}", api), f"Bad API {api!r}")
+    require(a["county"] in ("Lea", "Eddy"), f"{api}: unknown county")
+    x, y = g.get("x"), g.get("y")
+    # Only the exact pre-existing cancelled record may retain OCD's known bad coordinate.
+    legacy = (api == "30-015-42844" and a["status"] == "Cancelled" and _number(x) and _number(y)
+              and [round(x, 5), round(y, 5)] == (old.get(api) or [None])[:2] == [-103.61027, 36.48016])
+    if not legacy:
+        _xy(x, y, api)
+    spud = _date(a["spud_date"])
+    year = str(a["year_spudded"] or "").strip()
+    year = int(year) if year.isdigit() and int(year) not in (1900, 9999) else None
+    depths = []
+    for key in ("measured_vertical_depth", "true_vertical_depth"):
+        value = a[key]
+        require(value is None or (_number(value) and int(value) == value), f"{api}: invalid depth")
+        depths.append(None if value in (None, 0, 99999) else int(value))
+    # directional_status is the database label. Missing, H and D all stay as
+    # stated. Nothing here turns a horizontal well into V because a bottom is absent.
+    direction = (a["directional_status"] or "").strip() or None
+    row = [round(x, 5), round(y, 5), api, a["name"], a["type"], a["status"], a["ogrid_name"],
+           a["county"], a["ulstr"], spud if spud and spud[:4] not in ("1900", "9999") else None,
+           year, *depths, direction]
+    require(row[4] == a["type"] and row[13] == direction, f"{api}: type or direction was rewritten")
+    require(direction != "V" or (a["directional_status"] or "").strip() == "V",
+            f"{api}: vertical label is not the database directional status")
+    return row
+
+
+def _version_well(previous, projected, provenance):
+    current, history = _well_parts(previous)
+    require(current[2] == projected[2] and len(projected) == 14, "Projected well does not match its key")
+    if current == projected:
+        return previous, False, False
+    backfill = correction = False
+    for before, after in zip(current, projected):
+        if before == after:
+            continue
+        if _blank(before) and not _blank(after):
+            backfill = True
+        else:
+            correction = True
+    revised = list(projected)
+    revised.append(history + [{"retrieved": provenance["retrieved"], "url": provenance["url"],
+                               "sha256": provenance["sha256"], "prior": current}])
+    return revised, backfill, correction
+
+
+def _status_counts(rows):
+    counts = {}
+    for row in rows:
+        status, county = row[5], row[7]
+        require(county in ("Lea", "Eddy"), f"{row[2]}: county left the Lea/Eddy roster")
+        group = counts.setdefault(status, {"Lea": 0, "Eddy": 0, "total": 0})
+        group[county] += 1
+        group["total"] += 1
+    return dict(sorted(counts.items(), key=lambda item: (-item[1]["total"], str(item[0]))))
+
+
+def _counts_text(counts):
+    lines = ["window.NM_STATUS_COUNTS={"]
+    items = list(counts.items())
+    for i, (status, group) in enumerate(items):
+        comma = "," if i < len(items) - 1 else ""
+        lines.append(" " + json.dumps(status, ensure_ascii=False) + ": {")
+        lines.append('  "Lea": %d,' % group["Lea"])
+        lines.append('  "Eddy": %d,' % group["Eddy"])
+        lines.append('  "total": %d' % group["total"])
+        lines.append(" }" + comma)
+    lines.append("};")
+    return "\n".join(lines) + "\n"
+
+
+def _inventory_text(value):
+    body = json.dumps(value, separators=(", ", ": "), ensure_ascii=False)
+    return "window.NMSublayerInventory=" + body + ";\r\n"
+
+
+def _axis_counts(rows, index):
+    counts = Counter((row[index] or "— not recorded —") for row in rows)
+    return dict(sorted(counts.items(), key=lambda item: (-item[1], str(item[0]))))
+
+
+def _spud_counts(rows, asof):
+    end = dt.date.fromisoformat(asof)
+    found = {}
+    for days in (90, 365):
+        start = (end - dt.timedelta(days=days)).isoformat()
+        found[days] = sum(1 for row in rows if row[9] and start <= row[9] <= asof)
+    return found
+
+
+def _stage_text(stage, global_name, text, suffix):
+    path = _text_candidate(stage, text, suffix)
+    require(_read(Path(path), global_name) == json.loads(text.split("=", 1)[1].strip().removesuffix(";")),
+            f"{global_name}: staged text failed readback")
+    return path
+
+
+def _provenance(obs):
+    checked = obs.get("checked") or dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    asof = str(checked)[:10]
+    require(re.fullmatch(r"\d{4}-\d{2}-\d{2}", asof), "Source vintage date missing")
+    return {"retrieved": checked, "url": obs.get("url") or "", "sha256": obs["sha256"], "asof": asof}
 
 
 def _wells(root, stage, obs):
     installed = _read(root / WELLS, "NM_WELLS_POINTS")
-    old = {r[2]: r for r in installed}
-    require(len(old) == len(installed) >= 50000 and all(len(r) == 14 for r in installed),
-            "Installed well schema, count or API uniqueness failed")
-    rows, counts = {}, {}
+    old = {}
+    for row in installed:
+        api = _well_parts(row)[0][2]
+        require(api not in old, f"Duplicate installed API {api}")
+        old[api] = row
+    require(len(old) >= 50000, "Installed well count failed")
+    projected = {}
     for a, g in _features(obs):
-        api = a["id"]
-        require(isinstance(api, str) and re.fullmatch(r"30-0(15|25)-\d{5}", api), f"Bad API {api!r}")
-        require(a["county"] in ("Lea", "Eddy"), f"{api}: unknown county")
-        x, y = g.get("x"), g.get("y")
-        # Only the exact pre-existing cancelled record may retain OCD's known bad coordinate.
-        legacy = (api == "30-015-42844" and a["status"] == "Cancelled" and _number(x) and _number(y)
-                  and [round(x, 5), round(y, 5)] == old.get(api, [])[:2] == [-103.61027, 36.48016])
-        if not legacy:
-            _xy(x, y, api)
-        spud = _date(a["spud_date"])
-        year = str(a["year_spudded"] or "").strip()
-        year = int(year) if year.isdigit() and int(year) not in (1900, 9999) else None
-        depths = []
-        for key in ("measured_vertical_depth", "true_vertical_depth"):
-            value = a[key]
-            require(value is None or (_number(value) and int(value) == value), f"{api}: invalid depth")
-            depths.append(None if value in (None, 0, 99999) else int(value))
-        row = [round(x, 5), round(y, 5), api, a["name"], a["type"], a["status"], a["ogrid_name"],
-               a["county"], a["ulstr"], spud if spud and spud[:4] not in ("1900", "9999") else None,
-               year, *depths, (a["directional_status"] or "").strip() or None]
-        if api in rows:
-            require(rows[api] == row, f"{api}: conflicting duplicate API in source")
+        row = _project_well(a, g, old)
+        api = row[2]
+        if api in projected:
+            require(projected[api] == row, f"{api}: conflicting duplicate API in source")
             continue
-        rows[api] = row
-        group = counts.setdefault(a["status"], {"Lea": 0, "Eddy": 0, "total": 0})
-        group[a["county"]] += 1
-        group["total"] += 1
-    _joined(old, rows, "Wells")
-    require(counts == _read(root / COUNTS, "NM_STATUS_COUNTS"), "Well status/county totals changed")
+        projected[api] = row
+    added, absent = _joined(old, projected, "Wells")
+    provenance = _provenance(obs)
+    merged = []
+    backfilled, corrected = [], []
+    for row in installed:
+        api = row[2]
+        if api not in projected:
+            merged.append(row)
+            continue
+        revised, did_fill, did_correct = _version_well(row, projected[api], provenance)
+        merged.append(revised)
+        require(projected[api][13] != "H" or revised[13] == "H",
+                f"{api}: horizontal database label was not kept")
+        if did_fill:
+            backfilled.append(api)
+        if did_correct:
+            corrected.append(api)
+    for api in sorted(added):
+        merged.append(projected[api])
+    merged_ids = {row[2] for row in merged}
+    require(len(merged) == len(merged_ids) == len(old) + len(added),
+            "Well merge duplicated or dropped an API")
+    require(set(absent) <= merged_ids, "Absent well key was dropped")
+    display = [row[:14] for row in merged]
+    counts = _status_counts(display)
     inventory = _read(root / "sublayers/inventory.js", "NMSublayerInventory")
-    for axis, i in (("status", 5), ("type", 4), ("direction", 13)):
-        actual = Counter(row[i] or "— not recorded —" for row in rows.values())
-        require(dict(actual) == inventory[axis], "Well inventory differs for " + axis)
-    different = sum(old[k] != rows[k] for k in rows)
-    require(not different, f"{different:,} well rows differ. Rebuild the dependent listings and verdicts together.")
-    return _result({WELLS: len(rows), COUNTS: len(counts)})
+    rebuilt = dict(inventory)
+    rebuilt["status"] = _axis_counts(display, 5)
+    rebuilt["type"] = _axis_counts(display, 4)
+    rebuilt["direction"] = _axis_counts(display, 13)
+    files, dependencies = {}, {}
+    if merged != installed:
+        files[WELLS] = _save(stage, "NM_WELLS_POINTS", merged)
+    if counts != _read(root / COUNTS, "NM_STATUS_COUNTS"):
+        files[COUNTS] = _stage_text(stage, "NM_STATUS_COUNTS", _counts_text(counts), ".js")
+    if any(rebuilt[name] != inventory[name] for name in ("status", "type", "direction")):
+        dependencies["sublayers/inventory.js"] = _stage_text(
+            stage, "NMSublayerInventory", _inventory_text(rebuilt), ".js")
+    index_body = (root / "index.html").read_text(encoding="utf-8")
+    current_asof = re.search(r'const SPUD_ASOF = "(\d{4}-\d{2}-\d{2})"', index_body)
+    labeled90 = re.search(r'<option value="90">Last 90 days — ([0-9,]+) wells</option>', index_body)
+    labeled365 = re.search(r'<option value="365">Last 12 months — ([0-9,]+) wells</option>', index_body)
+    require(current_asof and labeled90 and labeled365, "Spud window labels missing from the map page")
+    spud = _spud_counts(display, provenance["asof"])
+    index_edits = None
+    if files and (provenance["asof"] != current_asof.group(1)
+                  or labeled90.group(1) != f"{spud[90]:,}" or labeled365.group(1) != f"{spud[365]:,}"):
+        index_edits = {"asof": provenance["asof"], "n90": spud[90], "n365": spud[365]}
+    result = _result(
+        {WELLS: len(merged), COUNTS: len(counts), "added": len(added),
+         "backfilled": len(backfilled), "corrected": len(corrected), "retained": len(absent)},
+        files,
+        "Additive well join: {:,} added, {:,} backfilled, {:,} corrected, {:,} retained. First added: {}.".format(
+            len(added), len(backfilled), len(corrected), len(absent),
+            ", ".join(sorted(added)[:8]) or "none"))
+    result["dependencies"] = dependencies
+    result["index"] = index_edits
+    result["stats"] = {"added": len(added), "backfilled": len(backfilled), "corrected": len(corrected),
+                       "retained": len(absent), "addedKeys": sorted(added),
+                       "backfilledKeys": backfilled[:8], "correctedKeys": corrected[:8]}
+    return result
 
 
 def _county_index(root):
@@ -188,42 +355,90 @@ def _facilities(root, stage, obs):
     require(len(old) == len(installed["features"]) >= 5000, "Installed facility ID/count gate failed")
     county_at = _county_index(root)
     district = {"Hobbs": "01", "Artesia": "02", "Aztec": "03", "Santa Fe": "04"}
-    new, changed = {}, 0
+    pulled = {}
     for a, g in _features(obs):
         key = a["id"]
+        require(isinstance(key, str) and key, "Facility id missing")
         x, y = _xy(a["longitude"], a["latitude"], key)
         gx, gy = _xy(g.get("x"), g.get("y"), key)
-        require(abs(gx-x) < .001 and abs(gy-y) < .001, f"{key}: geometry disagrees with published point")
+        require(abs(gx - x) < .001 and abs(gy - y) < .001, f"{key}: geometry disagrees with published point")
         county = county_at(x, y)
         if not county:
             continue
-        require(key in old and key not in new, f"{key}: missing or duplicate facility join")
-        original = old[key]["properties"]
+        require(key not in pulled, f"{key}: duplicate facility in source")
         x, y = round(x, 6), round(y, 6)
         match = re.search(r"\(([A-Za-z0-9]+)\)\s*$", a["type"] or "")
-        p = {"id": key, "name": a["name"], "type_code": match.group(1) if match else None,
-             "type": a["type"], "status": a["status"], "status_code": original["status_code"],
-             "ogrid": str(a["ogrid"]) if a["ogrid"] is not None else None, "ogrid_name": a["ogrid_name"],
-             "district": a["district"], "district_code": district.get(a["district"]),
-             "county": county, "county_code": {"Lea":"25", "Eddy":"15"}[county], "ulstr": a["ulstr"],
-             "latitude": y, "longitude": x, "effective_date": _date(a["effective_date"]),
-             "last_edited_on": _date(a["last_edited_on"])}
-        item = {"type":"Feature", "geometry":{"type":"Point", "coordinates":[x, y]}, "properties":p}
-        if item != old[key]:
-            prior = original["last_edited_on"]
-            require({**item, "properties": {**p, "last_edited_on":prior}} == old[key],
-                    f"{key}: facility listing or geometry changed. Dependent layers require a rebuild.")
-            require(p["last_edited_on"] and (not prior or p["last_edited_on"] > prior),
-                    f"{key}: facility edit date regressed")
-            changed += 1
-        new[key] = item
-    _joined(old, new, "Facilities")
-    counts = {FAC: len(new)}
-    if not changed:
-        return _result(counts)
-    value = {**installed, "features": [new[key] for key in old]}
-    return _result(counts, {FAC: _save(stage, "NM_FACILITIES", value)},
-                   f"Verified {len(new):,} facility joins, {changed:,} newer edit dates.")
+        # status_code is an OCD workflow code this service does not publish.
+        carried = old[key]["properties"].get("status_code") if key in old else None
+        props = {"id": key, "name": a["name"], "type_code": match.group(1) if match else None,
+                 "type": a["type"], "status": a["status"], "status_code": carried,
+                 "ogrid": str(a["ogrid"]) if a["ogrid"] is not None else None, "ogrid_name": a["ogrid_name"],
+                 "district": a["district"], "district_code": district.get(a["district"]),
+                 "county": county, "county_code": {"Lea": "25", "Eddy": "15"}[county], "ulstr": a["ulstr"],
+                 "latitude": y, "longitude": x, "effective_date": _date(a["effective_date"]),
+                 "last_edited_on": _date(a["last_edited_on"])}
+        pulled[key] = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [x, y]},
+                       "properties": props}
+    added, absent = _joined(old, pulled, "Facilities")
+    provenance = _provenance(obs)
+    backfilled, corrected = [], []
+    merged = {}
+    for key, original in old.items():
+        if key not in pulled:
+            merged[key] = original
+            continue
+        latest = pulled[key]
+        prior_props = {k: v for k, v in original["properties"].items() if k != "history"}
+        same = (prior_props == latest["properties"] and original["geometry"] == latest["geometry"]
+                and original.get("type") == latest["type"])
+        if same:
+            merged[key] = original
+            continue
+        filled = corrected_key = False
+        for name, after in latest["properties"].items():
+            if name == "status_code":
+                continue
+            before = prior_props.get(name)
+            if before == after:
+                continue
+            if _blank(before) and not _blank(after):
+                filled = True
+            else:
+                corrected_key = True
+        if original["geometry"] != latest["geometry"]:
+            corrected_key = True
+        history = list(original["properties"].get("history") or [])
+        history.append({"retrieved": provenance["retrieved"], "url": provenance["url"],
+                        "sha256": provenance["sha256"], "prior": prior_props,
+                        "geometry": original["geometry"]})
+        props = dict(latest["properties"])
+        props["history"] = history
+        merged[key] = {"type": "Feature", "geometry": latest["geometry"], "properties": props}
+        if filled:
+            backfilled.append(key)
+        if corrected_key:
+            corrected.append(key)
+    for key in added:
+        merged[key] = pulled[key]
+    ordered = [merged[feature["properties"]["id"]] for feature in installed["features"]]
+    ordered.extend(merged[key] for key in sorted(added))
+    ordered_ids = {feature["properties"]["id"] for feature in ordered}
+    require(len(ordered) == len(ordered_ids), "Facility merge duplicated an id")
+    require(set(absent) <= ordered_ids, "Absent facility key was dropped")
+    counts = {FAC: len(ordered), "added": len(added), "backfilled": len(backfilled),
+              "corrected": len(corrected), "retained": len(absent)}
+    if ordered == installed["features"]:
+        result = _result(counts)
+    else:
+        value = {**installed, "features": ordered}
+        result = _result(counts, {FAC: _save(stage, "NM_FACILITIES", value)},
+                         "Additive facility join: {:,} added, {:,} backfilled, {:,} corrected, {:,} retained. First added: {}.".format(
+                             len(added), len(backfilled), len(corrected), len(absent),
+                             ", ".join(sorted(added)[:8]) or "none"))
+    result["stats"] = {"added": len(added), "backfilled": len(backfilled), "corrected": len(corrected),
+                       "retained": len(absent), "addedKeys": sorted(added),
+                       "backfilledKeys": backfilled[:8], "correctedKeys": corrected[:8]}
+    return result
 
 
 def _dump(ms):
@@ -281,7 +496,11 @@ def _ose(root, stage, obs):
         new[key] = record
         kept[name] += 1
         zones[f"{record['datum']} / {record['utm_zone']}"] += 1
-    _joined(old, new, "OSE diversions")
+    added, absent = _joined(old, new, "OSE diversions")
+    # OSE coverage totals are an installed census. A changed POD roster still
+    # fails closed here; this lane's rebuild is the NMOCD well and facility join.
+    require(not added and not absent,
+            f"OSE diversions: join mismatch, {len(absent)} missing, {len(added)} new identifiers")
     counts = {OSE: len(new)}
     if new == old:
         return _result(counts)
@@ -611,6 +830,9 @@ def reconcile(source, observation, root, stage):
     handler = handlers.get(source["id"])
     if not handler:
         raise NotImplementedError("No verified conversion to the installed layer format")
+    observation = dict(observation)
+    if source.get("url"):
+        observation.setdefault("url", source["url"])
     try:
         return handler(root, _physical(stage), observation)
     except (KeyError, TypeError, IndexError, OverflowError, AttributeError) as error:

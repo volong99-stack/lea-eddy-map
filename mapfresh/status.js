@@ -162,50 +162,35 @@
         "stale": false
     }
 };
-  async function census(source) {
-    const query = async params => {
-      const url = new URL(source.url + "/query");
-      url.search = new URLSearchParams({f:"json",where:source.where,...params});
-      const response = await fetch(url, {credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",
-        signal:AbortSignal.timeout(20000)});
-      if (!response.ok) throw Error("Source unavailable");
-      const data = await response.json();
-      if (data.error || data.exceededTransferLimit) throw Error("Incomplete census");
-      return data;
-    };
-    const parts = await Promise.all((source.geometries || [source.geometry]).map(async box => {
-      const geometry = box ? {geometry:box.join(","),geometryType:"esriGeometryEnvelope",
-        spatialRel:"esriSpatialRelIntersects",inSR:4326} : {};
-      const [data, total] = await Promise.all([query({...geometry,returnIdsOnly:true}),query({...geometry,returnCountOnly:true})]);
-      const ids = data.objectIds;
-      if (data.objectIdFieldName?.toUpperCase() !== source.field.toUpperCase() ||
-          !Array.isArray(ids) || !ids.length || ids.length !== total.count ||
-          !ids.every(Number.isSafeInteger) || new Set(ids).size !== ids.length) throw Error("Invalid ID census");
-      return ids;
-    }));
-    const ids = [...new Set(parts.flat())].sort((a,b)=>a-b);
-    const hash = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(ids)+"\n"));
-    const idsSha256 = Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
-    return {count:ids.length,idsSha256};
+  async function layerFacts(source) {
+    // Service description only. An open must not download the layer.
+    const response = await fetch(source.url + "?f=json", {credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",
+      signal:AbortSignal.timeout(20000)});
+    if (!response.ok) throw Error("Source unavailable");
+    const text = await response.text();
+    const data = JSON.parse(text);
+    if (!data || data.error || !Array.isArray(data.fields)) throw Error("Incomplete service description");
+    const edit = data.editingInfo || {};
+    const tracked = data.editFieldsInfo || {};
+    return {bytes: text.length, dataLastEditDate: edit.dataLastEditDate || null, editDateField: tracked.editDateField || null};
   }
   async function directCheck(reason) {
     // A static host and a bare file cannot run the native archive validators.
-    // Compare live scoped agency IDs in memory. Never install browser responses.
-    banner = reason + " Live checks compare spatial IDs only. Full verification and updates require the local checker.";
+    // Read the service description only. Never install browser responses and
+    // never mark a layer fresh from this check.
+    banner = reason + " This browser pass reads service descriptions only. It does not download layers or mark them fresh.";
     feed = {rows:{},direct:true};
     render();
     await Promise.all(Object.entries(probes).map(async ([id, source]) => {
       let row;
       try {
-        const signal = await census(source);
-        const baseline = version.pins[id]?.idsSha256 || source.baseline;
-        const same = baseline === signal.idsSha256;
-        const stale = !same || (!version.pins[id] && source.stale);
-        row = {signal,status:stale ? "STALE" : "UNVERIFIABLE",reason:
-          signal.count.toLocaleString() + (same ? " source IDs match the prior census. " : " source IDs. Census changed. ") +
-          (stale ? "Revalidation required." : "Full attributes and joins still require verification.")};
+        const signal = await layerFacts(source);
+        const tracked = signal.editDateField ? " Row edits are tracked in " + signal.editDateField + "." : " This layer has no editor-tracking field.";
+        row = {signal,status:"UNVERIFIABLE",reason:
+          "Service description " + signal.bytes.toLocaleString() + " bytes." + tracked +
+          " Records were not downloaded and are not marked fresh."};
       } catch {
-        row = {status:"UNAVAILABLE",reason:"Live spatial census unavailable or incomplete."};
+        row = {status:"UNAVAILABLE",reason:"Live service description unavailable or incomplete."};
       }
       feed.rows[id] = {...row,checked:new Date().toISOString()};
       render();

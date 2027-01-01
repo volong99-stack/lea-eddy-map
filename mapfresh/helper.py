@@ -42,7 +42,7 @@ class Checks:
         with self.lock:
             del self.waiting[root]
         try:
-            result = self.run(root, progress=publish)
+            result = self.run(root, progress=publish, mode='incremental')
             publish(result)
             atomic(root / 'mapfresh/status.json', encode(result).encode())
         except Exception as e:
@@ -126,14 +126,16 @@ def serve(run=runner.cycle, open_map=False):
 if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('--publish-manifest', action='store_true',
-                   help='Refresh this static checkout and generate its same-origin status.json.')
+                   help='Check this static checkout and generate its same-origin status.json.')
+    p.add_argument('--full', action='store_true',
+                   help='Full reconciliation. An ordinary open does not use this.')
     p.add_argument('--configure', action='store_true', help='Prepare private settings for this local copy only.')
     args = p.parse_args()
     if args.configure:
         provision()
         sys.exit(0)
     if args.publish_manifest:
-        result = runner.cycle(PRIMARY)
+        result = runner.cycle(PRIMARY, mode='full' if args.full else 'incremental')
         atomic(PRIMARY / 'mapfresh/status.json', encode(result).encode())
     else:
         serve()

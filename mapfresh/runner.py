@@ -16,6 +16,7 @@ import zipfile
 
 import adapters
 import arcgis
+import pulllog
 from version import PRIMARY, View, digest, encode, now, physical_stage, public_file, public_root
 
 
@@ -50,7 +51,7 @@ def run_lock(spool):
             msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
 
 
-def download(s, stage, pin):
+def download(s, stage, pin, mode='full'):
     url = s['url']
     if urlsplit(url).scheme not in ('https', 'ftp', 'http'):
         raise ValueError('Unsupported source protocol')
@@ -58,8 +59,15 @@ def download(s, stage, pin):
              'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity'}
     # A validator belongs to a specific installed byte digest and URL. Never
     # bootstrap a validator from a HEAD request or a matching date alone.
-    if (pin.get('url') == url and pin.get('sha256') and pin.get('etag')
-            and not s.get('onrrFile') and not pin['etag'].startswith('W/')):
+    has_validator = (pin.get('url') == url and pin.get('sha256') and pin.get('etag')
+                     and not s.get('onrrFile') and not pin['etag'].startswith('W/'))
+    if mode == 'incremental' and not has_validator:
+        # No byte cursor. Do not pull the archive on an ordinary open.
+        return dict(url=url, checked=now(), incremental=True, coverage='limited', transferBytes=0,
+                    scope='no validator',
+                    coverageLimit='This file source has no stored strong validator. Incremental open did not download it and does not mark it fresh.',
+                    reason='No stored strong validator. Incremental open did not download this archive.')
+    if has_validator:
         heads['If-None-Match'] = pin['etag']
     try:
         response = http.urlopen(http.Request(url, headers=heads), timeout=45)
@@ -98,7 +106,7 @@ def download(s, stage, pin):
     return obs
 
 
-def collect(s, stage, pin):
+def collect(s, stage, pin, mode='full'):
     if s['kind'] == 'manual' and s.get('url'):
         # Live lookup services have no installed bulk edition. Test reachability
         # without inferring data currency from the web page or metadata.
@@ -118,9 +126,9 @@ def collect(s, stage, pin):
         import ftpcheck
         return ftpcheck.observe(s, stage, pin)
     if s['kind'] == 'arcgis':
-        return arcgis.collect(s, stage)
+        return arcgis.collect(s, stage, mode=mode, cursor=pulllog.cursor(s['id']))
     if s['kind'] == 'file':
-        return download(s, stage, pin)
+        return download(s, stage, pin, mode)
     raise NotImplementedError(s.get('reason') or 'No verifiable publication signal')
 
 
@@ -132,11 +140,88 @@ def evidence(obs):
 def staging_area():
     # Keep the physical C: check even for checkouts on other volumes.
     # Each checkout has its own lock and pending public downloads.
-    key = hashlib.sha256(os.fsencode(os.path.normcase(PRIMARY))).hexdigest()
-    return physical_stage(Path(os.environ['LOCALAPPDATA']) / 'LeaEddyPublic' / key)
+    return pulllog.spool()
 
 
-def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None):
+def _watch(observe, source, stage, pin, mode):
+    if observe is collect:
+        return collect(source, stage, pin, mode)
+    return observe(source, stage, pin)
+
+
+def _remember(sources, accepted, observations, mode):
+    """Cursors live beside the pull log. They are not part of the map edition."""
+    for source in sources:
+        if source['id'] not in accepted:
+            continue
+        obs = observations.get(source['id']) or {}
+        if mode == 'full' and obs.get('sha256'):
+            pulllog.store_cursor(source['id'], {
+                'dataLastEditDate': obs.get('dataLastEditDate'),
+                'editDateField': obs.get('editDateField'),
+                'maxEdited': obs.get('maxEdited'),
+                'sha256': obs.get('sha256'),
+                'count': obs.get('count'),
+                'retrieved': obs.get('checked'),
+            })
+        elif obs.get('maxEdited') is not None:
+            prior = dict(pulllog.cursor(source['id']))
+            prior['maxEdited'] = max(prior.get('maxEdited') or 0, obs['maxEdited'])
+            prior['retrieved'] = obs.get('checked')
+            pulllog.store_cursor(source['id'], prior)
+
+
+def _archive(state, sources, rows, observations, stage, mode):
+    """One log line per source. Payloads stay on C: and out of the public tree."""
+    try:
+        for source in sources:
+            obs = observations.get(source['id']) or {}
+            row = rows.get(source['id']) or {}
+            payload = None
+            incomplete = None
+            error = None
+            status = row.get('status') or 'FAILED'
+            try:
+                if obs.get('path') and obs.get('sha256'):
+                    payload = pulllog.share_payload(obs['path'], obs['sha256'], '.jsonl')
+                elif obs.get('metaPath') and obs.get('metaSha256'):
+                    payload = pulllog.share_payload(obs['metaPath'], obs['metaSha256'], '.json')
+                if status in ('STALE', 'UNAVAILABLE', 'FAILED') and not payload:
+                    incomplete = pulllog.park_incomplete(stage, source['id'], state['run'])
+            except Exception as exc:
+                error = short(exc)
+            vintage = obs.get('modified')
+            if vintage is None and obs.get('dataLastEditDate') is not None:
+                vintage = str(obs['dataLastEditDate'])
+            elif vintage is None and obs.get('maxEdited') is not None:
+                vintage = str(obs['maxEdited'])
+            pulllog.append_event({
+                'source': source['id'],
+                'retrieved': obs.get('requested') or row.get('checked') or state.get('started'),
+                'vintage': vintage,
+                'checksum': obs.get('sha256') or obs.get('metaSha256'),
+                'status': status,
+                'counts': row.get('counts') or {},
+                'mode': mode,
+                'scope': row.get('scope') or obs.get('scope'),
+                'coverage': row.get('coverage') or obs.get('coverage'),
+                'coverageLimit': row.get('coverageLimit') or obs.get('coverageLimit'),
+                'bytes': obs.get('transferBytes') if obs.get('transferBytes') is not None else obs.get('bytes'),
+                'run': state.get('run'),
+                'url': source.get('url'),
+                'payload': payload,
+                'incomplete': incomplete,
+                'reason': row.get('reason'),
+                'checked': row.get('checked'),
+                'base': state.get('base'),
+                'active': state.get('active'),
+                'archiveError': error,
+            })
+    except Exception as exc:
+        state['logError'] = short(exc)
+
+
+def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None, mode='incremental'):
     """One transaction for the entire set. Reject the entire update on any missing or unverified required input."""
     root = public_root(root)
     spool = staging_area()
@@ -145,8 +230,10 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
         view = View(root)
         sources = entries if entries is not None else registry(root)
         pins = dict(view.meta['pins'])
+        if mode not in ('incremental', 'full'):
+            raise ValueError('Unknown refresh mode')
         state = dict(schema=1, started=now(), base=view.meta['id'], active=view.meta['id'],
-                     complete=False, rows={}, run=secrets.token_hex(10))
+                     complete=False, rows={}, run=secrets.token_hex(10), mode=mode)
         rows, outputs, accepted, observations = state['rows'], {}, set(), {}
         def publish():
             if progress:
@@ -154,28 +241,33 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
         def record(s, status, reason, obs=None, counts=None):
             info = obs or {}
             rows[s['id']] = dict(status=status, reason=reason, checked=info.get('checked') or now(),
-                                 signal=evidence(info), counts=counts or {})
+                                 signal=evidence(info), counts=counts or {}, mode=info.get('mode') or mode,
+                                 scope=info.get('scope'), coverage=info.get('coverage'),
+                                 coverageLimit=info.get('coverageLimit'),
+                                 transferBytes=info.get('transferBytes'), requested=info.get('requested'))
         def pin(s, obs, result):
+            # An unchanged projection does not touch the installed pin, edition or timestamps.
+            coverage = result.get('coverage') or obs.get('coverage')
+            if not result['changed']:
+                status = 'UNVERIFIABLE' if coverage == 'limited' else 'FRESH'
+                if status == 'FRESH':
+                    accepted.add(s['id'])
+                record(s, status, result['reason'], obs, result.get('counts') or {})
+                if coverage:
+                    rows[s['id']]['coverage'] = coverage
+                return
             entry = dict(evidence(obs), url=s['url'], counts=result.get('counts', {}))
-            previous = pins.get(s['id'], {})
-            if result['changed']:
-                entry['retrieved'] = obs.get('checked') or now()
-                entry['vintage'] = 'Verified revision ' + entry['sha256'][:12]
-            else:
-                for k in ('vintage', 'retrieved'):
-                    if k in previous:
-                        entry[k] = previous[k]
+            entry['retrieved'] = obs.get('checked') or now()
+            entry['vintage'] = 'Verified revision ' + entry['sha256'][:12]
             pins[s['id']] = entry
             accepted.add(s['id'])
-            record(s, 'PENDING' if result['changed'] else 'FRESH', result['reason'], obs, entry['counts'])
+            record(s, 'PENDING', result['reason'], obs, entry['counts'])
+        rebuilt = {'dependencies': {}, 'index': None}
+
         def accept(group, answer):
-            if not answer['changed']:
-                for item in group:
-                    key = item['id']
-                    old, obs = pins.get(key, {}), observations[key]
-                    if item['kind'] == 'arcgis' and old.get('sha256') and any(
-                            old.get(k) != obs[k] for k in ('sha256','idsSha256')):
-                        raise ValueError('Source IDs or full attributes changed since the installed pin. A coordinated rebuild is required.')
+            # The adapter has already inserted, backfilled, versioned or retained
+            # every key. An unchanged projection is fresh even when unused source
+            # attributes differ. A changed projection carries its rebuilt files.
             changed_files = answer['files']
             if answer['changed'] and not changed_files:
                 raise ValueError('No replacement was staged')
@@ -186,11 +278,24 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                 if not p.resolve(strict=True).is_relative_to(stage) or p.resolve() != p:
                     raise ValueError('Verification produced a redirected path')
             outputs.update(changed_files)
+            for rel, path in (answer.get('dependencies') or {}).items():
+                if rel in rebuilt['dependencies']:
+                    raise ValueError('Dependency output conflict')
+                rebuilt['dependencies'][rel] = path
+            if answer.get('index'):
+                if rebuilt['index']:
+                    raise ValueError('Index rebuild conflict')
+                rebuilt['index'] = answer['index']
             for item in group:
                 pin(item, observations[item['id']], answer)
+                if answer.get('stats'):
+                    rows[item['id']]['stats'] = answer['stats']
         def reconcile(s, obs):
             old = pins.get(s['id'], {})
             expected = old.get('sha256') or s.get('sha256')
+            if obs.get('incremental') and not obs.get('path'):
+                return dict(changed=False, files={}, counts={}, coverage=obs.get('coverage') or 'limited',
+                            reason=obs.get('reason') or obs.get('coverageLimit') or 'Incremental check transferred no records.')
             if s['kind'] == 'ftp':
                 return dict(changed=False, files={}, counts={}, reason=obs['reason'])
             if s.get('member') and not obs.get('validated'):
@@ -211,6 +316,7 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                 record(s, 'STALE', short(e))
             state.update(complete=True, completed=now())
             publish()
+            _archive(state, sources, rows, observations, stage, mode)
             return state
         group = [s for s in sources if s.get('onrrFile')]
         for s in sources:
@@ -226,7 +332,7 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                 if s['kind'] == 'manual' and not s.get('url'):
                     continue
                 pool = spatial if s['kind'] == 'arcgis' else files
-                jobs[pool.submit(observe, s, stage, pins.get(s['id'], {}))] = s
+                jobs[pool.submit(_watch, observe, s, stage, pins.get(s['id'], {}), mode)] = s
             for task in futures.as_completed(jobs):
                 s = jobs[task]
                 obs = None
@@ -243,16 +349,25 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                     record(s, 'STALE', short(e), obs)
                 publish()
         if group:
-            try:
-                if len(group) != 3 or any(s['id'] not in observations for s in group):
-                    raise ValueError('Incomplete ONRR source set. Association joins withheld.')
-                obs = {'inputs': {s['onrrFile']: observations[s['id']]['path'] for s in group}}
-                accept(group, adapters.reconcile({'id': 'onrr'}, obs, view, stage))
-            except Exception as e:
+            skipped = mode == 'incremental' and any(
+                not (observations.get(s['id']) or {}).get('path') for s in group)
+            if skipped:
                 for s in group:
                     if s['id'] not in rows:
-                        record(s, 'UNVERIFIABLE' if isinstance(e, NotImplementedError) else 'STALE',
-                               short(e), observations.get(s['id']))
+                        info = observations.get(s['id']) or {}
+                        record(s, 'UNVERIFIABLE', info.get('coverageLimit') or info.get('reason')
+                               or 'Incremental open did not download this archive and does not mark it fresh.', info)
+            else:
+                try:
+                    if len(group) != 3 or any(s['id'] not in observations for s in group):
+                        raise ValueError('Incomplete ONRR source set. Association joins withheld.')
+                    obs = {'inputs': {s['onrrFile']: observations[s['id']]['path'] for s in group}}
+                    accept(group, adapters.reconcile({'id': 'onrr'}, obs, view, stage))
+                except Exception as e:
+                    for s in group:
+                        if s['id'] not in rows:
+                            record(s, 'UNVERIFIABLE' if isinstance(e, NotImplementedError) else 'STALE',
+                                   short(e), observations.get(s['id']))
         try:
             # These historical OCD references lack a comparable source revision.
             # Preserve their installed joins byte-for-byte (or, for facilities,
@@ -263,20 +378,27 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                         and not s.get('stamp') and not s.get('sourceSha256')
                         and rows.get(s['id'], {}).get('status') == 'UNVERIFIABLE'}
             required = {s['id'] for s in sources if s['kind'] != 'manual'} - retained
-            if set(rows) != {s['id'] for s in sources} or not required.issubset(accepted):
+            installing = bool(outputs or rebuilt['dependencies'] or rebuilt['index'] or pins != view.meta['pins'])
+            if mode == 'full' and (set(rows) != {s['id'] for s in sources} or not required.issubset(accepted)):
                 raise ValueError('Incomplete verification. Retained the entire previous edition.')
-            if apply:
-                state['active'] = view.commit(outputs, pins, stage)
+            if installing and not apply:
+                raise ValueError('Observation-only pass. No changes installed.')
+            if apply and installing:
+                state['active'] = view.commit(outputs, pins, stage, rebuilt['dependencies'], rebuilt['index'])
                 for row in rows.values():
                     if row['status'] == 'PENDING':
                         row['status'] = 'UPDATED'
-            elif outputs:
-                raise ValueError('Observation-only pass. No changes installed.')
         except Exception as e:
             for key in accepted:
                 if rows[key]['status'] == 'PENDING':
                     rows[key].update(status='STALE', reason='Commit refused. ' + short(e))
             state['commitError'] = short(e)
+        if not state.get('commitError'):
+            try:
+                _remember(sources, accepted, observations, mode)
+            except Exception as e:
+                state['cursorError'] = short(e)
         state.update(complete=True, completed=now())
         publish()
+        _archive(state, sources, rows, observations, stage, mode)
         return state
