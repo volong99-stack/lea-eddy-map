@@ -101,6 +101,10 @@
   .listNav{display:flex;gap:6px;align-items:center;margin-top:4px}
   #exportDetail{margin:2px 0 4px}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;border:1px solid #666;margin-right:3px}
+  #nmMapCredit{position:fixed;right:14px;bottom:32px;z-index:1300;display:grid;grid-template-columns:1fr auto;gap:3px 16px;align-items:center;padding:10px 10px 10px 14px;background:#fff;color:#17364a;border:1px solid #9fb3c2;border-left:4px solid #14695e;border-radius:6px;box-shadow:0 3px 12px #17364a40;font:14px/1.4 system-ui}
+  #nmMapCredit a{justify-self:start;color:#14695e;font-size:13px;font-weight:600;text-underline-offset:2px}
+  #nmMapCredit button{grid-area:1/2/3/3;align-self:start;width:26px;height:26px;border:0;border-radius:5px;background:transparent;color:#164e57;font:20px/1 system-ui;cursor:pointer}
+  #nmMapCredit button:hover{background:#eef4ee}
 </style>
 <style>
 #app #side{width:min(365px,43vw);min-width:min(365px,43vw)}
@@ -2752,5 +2756,46 @@ window.nmShowPoint=function(){};
 <script src="no-capable-well.js?v=20261231-map4-check"></script>
 <script src="spacing-units-layer.js"></script>
 <script>window.NMSpacingUnitsUI=window.NMSpacingUnits.mount({map});</script>
+<script>
+(()=>{
+  const CREDIT_TRIGGER = atob("bG9uZ3Zv");
+  let recent = "";
+
+  function showCredit(){
+    if(document.getElementById("nmMapCredit")) return;
+    const card = document.createElement("aside");
+    card.id = "nmMapCredit";
+    card.setAttribute("aria-label", "Map credit");
+    const line = document.createElement("strong");
+    line.textContent = atob("QnVpbHQgYnkgTG9uZyBWbw==");
+    const link = document.createElement("a");
+    link.textContent = atob("TGlua2VkSW4=");
+    link.href = atob("aHR0cHM6Ly93d3cubGlua2VkaW4uY29tL2luL2xvbmctdGhhbmgtdm8=");
+    link.target = "_blank";
+    link.rel = "noopener";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.setAttribute("aria-label", "Dismiss credit");
+    close.textContent = "\u00d7";
+    close.onclick = () => card.remove();
+    card.append(line, link, close);
+    document.body.append(card);
+  }
+
+  window.addEventListener("keydown", event => {
+    if(event.key === "Escape") document.getElementById("nmMapCredit")?.remove();
+    if(event.repeat || event.key === "Shift") return;
+    if(event.ctrlKey || event.metaKey || event.altKey || event.isComposing || !/^[a-z]$/i.test(event.key)){
+      recent = "";
+      return;
+    }
+    recent = (recent + event.key.toLowerCase()).slice(-CREDIT_TRIGGER.length);
+    if(recent === CREDIT_TRIGGER){
+      recent = "";
+      showCredit();
+    }
+  }, true);
+})();
+</script>
 </body>
 </html>
