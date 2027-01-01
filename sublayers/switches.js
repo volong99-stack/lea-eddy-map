@@ -6,6 +6,14 @@ const kindColors={"Unit agreements":"#2166ac","Communitization agreements":"#d95
 const statusColors={"Active":"#1a9850","New":"#2b7bbb","Temporary Abandonment":"#e08214","Temporary Abandonment (expired)":"#b35806","Plugged (site released)":"#8c8c8c","Plugged (not released)":"#542788","Zone Plugged (permanent)":"#4d4d4d","Zone Plugged (temporary)":"#4d4d4d","Cancelled":"#c9c9c9","Never Drilled":"#e5e5e5","Dry Hole":"#000","Reclamation Fund Approved":"#a65628","Reclamation Fund Pending":"#a65628"};
 const norm=v=>v===null||v===undefined||v===""?missing:String(v);
 const views=[];
+const axes=[["status",5],["type",4],["direction",13]];
+// Only the three roster axes use source counts. BLM inventories include all
+// dispositions, even those without geometry or temporarily disabled by a user.
+for(const [key] of axes){
+ const available=Object.entries(inv[key]).filter(([,n])=>Number.isSafeInteger(n)&&n>0);
+ if(!available.length)throw Error("OCD inventory unavailable: "+key);
+ inv[key]=Object.fromEntries(available);
+}
 // Share the inventory and colors. Each view owns its choices and listeners.
 function create(view="map2d",section="sublayers"){
 const store=window.NMMapStates?.[view],saved=store?.read(section)||{};
@@ -48,7 +56,11 @@ function panel(host,keys,{context,enabled=()=>true}={}){
    c.onchange=()=>{const s=states.get(key);if(c.checked)s.add(v);else s.delete(v);emit(key);};
   };
   Object.keys(inv[key]).forEach(addItem);
-  list.push(()=>{for(const v of Object.keys(inv[key])){if(!items.has(v))addItem(v);tallies.get(v).textContent=inv[key][v].toLocaleString("en-US");}
+  list.push(()=>{
+   for(const [v,c] of items)if(!Object.hasOwn(inv[key],v)){
+    c.parentElement.remove();items.delete(v);tallies.delete(v);
+   }
+   for(const v of Object.keys(inv[key])){if(!items.has(v))addItem(v);tallies.get(v).textContent=inv[key][v].toLocaleString("en-US");}
    const active=enabled(),n=states.get(key).size;summary.textContent=titles[key]+" · "+n+"/"+items.size+(active?"":" (layer off)");
    for(const [v,c] of items){c.checked=selected(key,v);c.disabled=!active}
    for(const b of bar.children)b.disabled=!active;
@@ -66,25 +78,40 @@ function group(host,title,rows,notify){
  return {root,on:()=>c.checked,sync};
 }
 // A category first seen in the loaded wells starts on, unless this view had it switched off.
-views.push(added=>{
- for(const [k,v] of added)if(!new Set(store?.read(section)?.[k]||[]).has(v))states.get(k).add(v);
+views.push(()=>{
+ for(const [k] of axes){
+  const active=states.get(k),savedOff=new Set(store?.read(section)?.[k]||[]);
+  for(const v of active)if(!Object.hasOwn(inv[k],v))active.delete(v);
+  for(const v of Object.keys(inv[k]))if(!savedOff.has(v))active.add(v);
+ }
  for(const f of syncs)f();
 });
 return {panel,group,watch,allows,choice,statusColors,inventory:inv};
 }
-// The bundled inventory is a snapshot. The counts and categories follow the wells the map has loaded.
-// Nothing is saved and no switch changes. A category with no wells left stays, at 0.
-// held: statuses linked manual wells carry. One that no loaded well has any more is listed at 0, so its marker stays.
-function recount(rows,held=[]){
- const added=[];
- for(const [key,at] of [["status",5],["type",4],["direction",13]]){
-  const n={};for(const p of rows){const v=norm(p[at]);n[v]=(n[v]||0)+1;}
-  for(const v of Object.keys(inv[key]))inv[key][v]=n[v]||0;
-  for(const v of Object.keys(n))if(!Object.hasOwn(inv[key],v)){inv[key][v]=n[v];added.push([key,v]);}
+// Recount the complete verified source only. A failed or truncated load
+// must not erase existing choices. No county, visibility or manual rows here.
+function recount(rows,expected){
+ if(!Array.isArray(rows)||!rows.length||rows.some(p=>!Array.isArray(p)||p.length<14))
+  throw Error("OCD roster unavailable or incomplete.");
+ const counts=Object.create(null),counties=Object.create(null);
+ for(const [key] of axes)counts[key]=Object.create(null);
+ for(const p of rows){
+  for(const [key,at] of axes){
+   const v=norm(p[at]);counts[key][v]=(counts[key][v]||0)+1;
+  }
+  const status=norm(p[5]),county=p[7];
+  if(county!=="Lea"&&county!=="Eddy")throw Error("OCD county join failed.");
+  const c=counties[status]??={Lea:0,Eddy:0,total:0};c[county]++;c.total++;
  }
- for(const v of new Set(held.map(norm)))if(!Object.hasOwn(inv.status,v)){inv.status[v]=0;added.push(["status",v]);}
- for(const f of views)f(added);
+ if(expected){
+  const keys=new Set([...Object.keys(counties),...Object.keys(expected)]);
+  for(const v of keys)for(const k of ["Lea","Eddy","total"])
+   if((counties[v]?.[k]||0)!==(expected[v]?.[k]||0))throw Error("OCD status and county counts disagree.");
+ }
+ for(const [k] of axes)inv[k]=Object.fromEntries(Object.entries(counts[k]).sort((a,b)=>b[1]-a[1]));
+ for(const f of views)f();
+ return counties;
 }
-window.NMSublayers={...create(),create,recount};
+window.NMSublayers={...create(),create,recount,norm};
 })();
 

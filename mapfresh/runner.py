@@ -29,6 +29,11 @@ def registry(root=PRIMARY):
     entries = json.loads(public_file('mapfresh/sources.json').read_text('utf8'))
     if len(entries) != len({s['id'] for s in entries}):
         raise ValueError('Duplicate registry key')
+    view = View(root)
+    public = [{k: item[k] for k in ("id", "kind", "label", "layers", "period", "reason", "retrieved", "vintage")}
+              for item in entries]
+    if public != view.meta['sources']:
+        raise ValueError('Source registry belongs to another edition')
     return entries
 
 
@@ -132,7 +137,7 @@ def staging_area():
 
 
 def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None):
-    """One transaction for the entire set. Independent failures retain prior layer pins."""
+    """One transaction for the entire set. Reject the entire update on any missing or unverified required input."""
     root = public_root(root)
     spool = staging_area()
     with run_lock(spool), tempfile.TemporaryDirectory(prefix='stage-', dir=spool) as tmp:
@@ -162,7 +167,7 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                         entry[k] = previous[k]
             pins[s['id']] = entry
             accepted.add(s['id'])
-            record(s, 'UPDATED' if result['changed'] else 'FRESH', result['reason'], obs, entry['counts'])
+            record(s, 'PENDING' if result['changed'] else 'FRESH', result['reason'], obs, entry['counts'])
         def accept(group, answer):
             if not answer['changed']:
                 for item in group:
@@ -249,13 +254,27 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                         record(s, 'UNVERIFIABLE' if isinstance(e, NotImplementedError) else 'STALE',
                                short(e), observations.get(s['id']))
         try:
+            # These historical OCD references lack a comparable source revision.
+            # Preserve their installed joins byte-for-byte (or, for facilities,
+            # permit only a validated newer ArcGIS edit date). They never certify
+            # freshness. An outage or detected revision still blocks the switch.
+            historical = {'ftp_facility', 'ftp_dictionary', 'ftp_acreage', 'ftp_spacingunit'}
+            retained = {s['id'] for s in sources if s['id'] in historical and s['kind'] == 'ftp'
+                        and not s.get('stamp') and not s.get('sourceSha256')
+                        and rows.get(s['id'], {}).get('status') == 'UNVERIFIABLE'}
+            required = {s['id'] for s in sources if s['kind'] != 'manual'} - retained
+            if set(rows) != {s['id'] for s in sources} or not required.issubset(accepted):
+                raise ValueError('Incomplete verification. Retained the entire previous edition.')
             if apply:
                 state['active'] = view.commit(outputs, pins, stage)
+                for row in rows.values():
+                    if row['status'] == 'PENDING':
+                        row['status'] = 'UPDATED'
             elif outputs:
                 raise ValueError('Observation-only pass. No changes installed.')
         except Exception as e:
             for key in accepted:
-                if rows[key]['status'] == 'UPDATED':
+                if rows[key]['status'] == 'PENDING':
                     rows[key].update(status='STALE', reason='Commit refused. ' + short(e))
             state['commitError'] = short(e)
         state.update(complete=True, completed=now())

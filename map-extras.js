@@ -93,32 +93,20 @@ function mount(o){
  L.DomEvent.disableClickPropagation(card);L.DomEvent.disableScrollPropagation(card);
  const prefs=root.NMMapStates.map2d;
  function collapse(on){card.classList.toggle("collapsed",on);tgl.textContent=on?"Expand":"Collapse";}
- collapse(prefs.read("legend").collapsed===true);
+ const saved=prefs.read("legend").collapsed;collapse(typeof saved==="boolean"?saved:innerWidth<=620);
  tgl.onclick=()=>{const collapsed=!card.classList.contains("collapsed");collapse(collapsed);prefs.save("legend",{collapsed});};
  root.NMAutofitEUR?.makeFloating?.(card,head,{dock:false});
- const fmtB=v=>v>=100?Math.round(v).toLocaleString("en-US"):Number(v.toPrecision(3)).toLocaleString("en-US");
  function model(){
   const out=[];
   const CP=root.NMClickPanelUI;
   // surface ownership (categories currently drawn)
   const cats=CP?.ownershipVisibleCats?.()||[];
   if(cats.length)out.push({id:"ownership",title:"Surface ownership (BLM SMA)"+(CP.basemapMode()?" · basemap":""),entries:CP.CATS.filter(c=>cats.includes(c[0])).map(c=>({label:c[1],color:c[2],kind:"box"}))});
-  // production cells: same scale + ramp as styleGrid
-  if(o.gridOn()){
-   const layer=state.layers[state.grid],stats=o.selectedGridStats(state.grid),vals=[];
-   layer.eachLayer(l=>{const p=l.feature.properties;if(!p.grid_binding_status&&(!$("fCounty").value||p.county===$("fCounty").value))vals.push(o.metricVal(stats[p.key]));});
-   const pos=vals.filter(x=>x!=null&&x>0);
-   if(pos.length){const lo=Math.log1p(Math.min(...pos)),hi=Math.log1p(Math.max(...pos));
-    const B=root.NMMap2DBands,at=t=>fmtB(Math.expm1(lo+t*(hi-lo)));
-    const entries=B.on()?Array.from({length:B.COUNT},(_,i)=>({label:"≈ "+at(i/B.COUNT)+" – "+at((i+1)/B.COUNT)+(i===0?" (from min)":i===B.COUNT-1?" (to max)":""),color:o.ramp(B.center(i)),kind:"box"})):
-     [0,.25,.5,.75,1].map(t=>({label:"≈ "+at(t)+(t===0?" (min)":t===1?" (max)":""),color:o.ramp(t),kind:"box"}));
-    const breaks=entries.map(e=>e.label);
-    entries.push({label:"No supported value (unshaded)",color:"#e8e2d4",kind:"box"});
-    if(root.NMPlssOverlayUI?.status?.().polygons||$("lyFaces")?.checked&&o.nmIntegrated?.()?.surfaceLegend?.().length)entries.push({label:"No production shading in cells under a formation surface",color:"#fff",kind:"box"});
-    out.push({id:"production",title:"Production cells · "+($("metric").selectedOptions[0]?.textContent||"")+" · log scale",entries,breaks});}
-  }
+  if(o.gridOn())out.push(...o.productionLegend());
   if(o.wellsOn()){
-   const S=root.NMSublayers;const entries=Object.entries(o.statusColors).filter(([s])=>!S||S.choice("status",s)).map(([s,c])=>({label:s,color:c,kind:"dot"}));
+   const S=root.NMSublayers;
+   const entries=Object.keys(S.inventory.status).filter(s=>S.choice("status",s))
+    .map(s=>({label:s,color:o.statusColors[s]||"#b3541e",kind:"dot"}));
    entries.push({label:"Black ring = injection / salt-water disposal",color:"#ffffff",kind:"dot",ring:true});
     if($("lyBottomHole")?.checked)entries.push({label:"◇ Bottom hole + direction",color:o.symbols.lineColor,kind:"line"});
    out.push({id:"wells",title:"OCD wells · status",entries});
@@ -130,19 +118,6 @@ function mount(o){
   for(const [slot,label] of caseRows){const l=o.caseLayer(slot);if(l&&map.hasLayer(l)){let c=l.options?.style?.color;if(!c)l.eachLayer(x=>{c=c||x.options?.color;});caseEntries.push({label,color:c||"#777",kind:"box"});}}
   map.eachLayer(l=>{if(l.feature?.properties?.ogrid!==undefined&&l.feature?.properties?.lessee!==undefined&&!caseEntries.some(e=>e.state))caseEntries.push({label:"State leases (NM SLO)",color:l.options.color,kind:"box",state:true});});
   if(caseEntries.length)out.push({id:"cases",title:"Leases & agreements",entries:caseEntries});
-  const faces=document.querySelector(".nm-top-legend:not([hidden])");
-  // CC overhaul: the PLSS overlay replaces the faces fill while it is drawn, so only its own ramp is listed.
-  const ov=window.NMPlssOverlayUI?.status?.();
-  if(ov?.on&&ov.stats&&ov.polygons)out.push({id:"plssOverlay",title:"PLSS overlay · "+ov.stats.name+(ov.stats.metric==="pressure"?" · pressure, source estimate, never measured":" · depth")+(ov.stats.isReference?"":" (includes reported tops, not reference-grade)"),entries:[{label:Math.round(ov.stats.lo).toLocaleString("en-US")+" → "+(ov.stats.bands?Math.round((ov.stats.lo+ov.stats.hi)/2).toLocaleString("en-US")+" → ":"")+Math.round(ov.stats.hi).toLocaleString("en-US")+" "+ov.stats.unit,gradient:ov.gradient,kind:"band"}]});
-  else if(faces&&$("lyFaces")?.checked&&document.querySelector(".nm-top-support-canvas")){
-   const ft=v=>Math.round(v).toLocaleString("en-US");
-   const entries=o.nmIntegrated().surfaceLegend().map(r=>({label:r.name+(r.onTop?" (on top)":"")+" · "+(r.banded?[r.lo,r.mid,r.hi]:[r.lo,r.hi]).map(ft).join(" → ")+" ft",gradient:r.gradient,kind:"band"}));
-   out.push({id:"faces",title:"Formation surfaces · depth",entries});
-  }
-  // Formation points: the shared merged point set.
-  const gp=root.NMGeoPointsUI?.status?.();
-  if(gp?.on)out.push({id:"geoPoints",title:"Formation points · dark outline for Reference, white for reported",entries:gp.keys.map(k=>({
-    label:(root.NMReferenceMapping.getByKey(k)?.name||k)+" ["+k+"]",color:root.NMFormationColors.get(k).hex,kind:"dot"}))});
   if($("lyCounty")?.checked&&state.layers.counties&&map.hasLayer(state.layers.counties))out.push({id:"county",title:"Boundaries",entries:[{label:"County boundary",color:"#444",kind:"line"}]});
   return out;
  }
@@ -164,7 +139,7 @@ function mount(o){
  map.on("layeradd layerremove baselayerchange",later);
  root.NMClickPanelUI?.onOwnership?.(later);
  root.NMSublayers?.watch?.(later);
- for(const id of ["metric","formation","fCounty","lyFaces","lyProduction","lyCounty"])$(id)?.addEventListener("change",later);
+ for(const id of ["metric","formation","fCounty","lyProduction","lyCounty"])$(id)?.addEventListener("change",later);
  document.querySelectorAll('input[name="grid"]').forEach(r=>r.addEventListener("change",later));
  new MutationObserver(later).observe(document.body,{attributes:true,attributeFilter:["class"]});
  renderLegend();

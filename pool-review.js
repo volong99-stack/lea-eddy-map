@@ -26,7 +26,6 @@ function summary(host,api,{point,well,ambiguous,inside=false}={}){
  }
  if(!/^30(?:015|025)\d{5}$/.test(api))return;
  const section=make(panel,"div","Loading local records…");
- window.NMGeologyJoin?.attach(panel,api);
  load().then(x=>{
   if(!panel.isConnected)return;
   const ids=x.byAPI.get(api)||[];
@@ -42,23 +41,7 @@ function summary(host,api,{point,well,ambiguous,inside=false}={}){
    make(box,"b","#"+i+" · "+(x.pools[a[1]]||"Unknown pool"));
    make(box,"div",(x.intervals[a[2]]||"Unknown interval")+" · "+(a[3]||"Unclassified")+" · map comparison "+a[4]);
    make(box,"div","Archive comparison "+a[10]+(a[5].length?" · "+a[5].join(", "):""));
-   if(!inside){
-    const raw=make(box,"details",null,"nm-raw-stream");
-    make(raw,"summary","View source history");
-    raw.ontoggle=async()=>{
-     if(!raw.open||raw.dataset.loaded)return;
-     raw.dataset.loaded="true";
-     const note=make(raw,"p","Loading this stream…");
-     try{
-      const v=await window.NMReferenceStage.production();
-      if(!raw.isConnected)return;
-      const record=v.records[i],pool=x.pools[a[1]];
-      if(!record||record[0]!==api||v.pools[record[4]]!==pool||v.intervals[record[3]]!==x.intervals[a[2]])throw Error("Stream key mismatch");
-      note.remove();
-      await window.NMPointDetails.recoveryStream(raw,{source_stream_index:i,api10:api,pool});
-     }catch{if(raw.isConnected)note.textContent="Source identity or history unavailable. No other record selected.";}
-    };
-   }
+
   }
  }).catch(()=>{section.textContent="Local Recovery index unavailable. No match inferred.";});
 }

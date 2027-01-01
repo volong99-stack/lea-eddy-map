@@ -73,7 +73,7 @@
             ${field("pool","Pool Name","Optional")}
             ${field("api","API Number","Optional")}
             ${field("apd","APD number","Optional")}
-            <label>Status<select name="status"><option>APD / permitted</option>${Object.keys(STATUS_COLORS).map(s=>"<option>"+s+"</option>").join("")}</select></label>
+            <label>Status<select name="status"><option>APD / permitted</option>${Object.keys(NMSublayers.inventory.status).map(s=>"<option>"+s+"</option>").join("")}</select></label>
             <label>Spud Date (optional)<input type="date" name="spudDate"></label>
             <label>APD Approval Date (optional)<input type="date" name="apdApprovalDate"></label>
             ${field("totalDepth","Total Depth (ft)","Optional",'inputmode="decimal" aria-describedby="mw-depth-basis"')}
@@ -422,16 +422,7 @@
     add.setAttribute("aria-expanded","false");
     add.focus({preventScroll:true});
   }
-  function returnToMap() {
-    if ($("nm-3d-workbench")?.hidden===false) window.NMGeoWorkbench?.close();
-    if ($("nm-contour")?.hidden===false) window.NMContourWorkbench?.close();
-    if (nmIntegrated && nmIntegrated.mode()!=="map") {
-      const control=$("nmEvidenceCards").querySelector('option[value="top3d"]')?.parentElement;
-      if (control) {control.value="map";control.dispatchEvent(new Event("change"));}
-    }
-  }
   function edit(r=null) {
-    returnToMap();
     NMClickPanelUI.hide();
     resetHandle();previous=r;pointList.replaceChildren();form.reset();
     status("");
@@ -659,11 +650,10 @@
     };
     const show=(label,v,parent=box)=>{if(v!==""&&v!=null)make("div",label+" · "+v,"mw-line",parent);};
     show("Operator",r.operator);
-    show("Status",store.shownStatus(p)+(p.official && !p.official.current ? " (last known; the well is not in the loaded NMOCD data)" : ""));
-    if (p.official) show("Status entered",r.status);
+    show("Status",store.shownStatus(p));
     show("APD",r.apd||"Not entered");show("API",r.api||"Not assigned");
     if (r.autoMatch && r.autoMatch.api===r.api)
-      show("API source","Auto-matched to NMOCD by "+(window.NMAutoOverlap?.label(r.autoMatch.by)||r.autoMatch.by)+", "+String(r.autoMatch.at).slice(0,10)+
+      show("API source","Auto-matched to NMOCD by "+r.autoMatch.by+", "+String(r.autoMatch.at).slice(0,10)+
         (r.autoMatch.previousApi?" (was "+r.autoMatch.previousApi+")":""));
     const official=r.api && window.NM_WELLS_POINTS?.find(q=>q[2].replace(/-/g,"")===r.api.replace(/\D/g,"").slice(0,10));
     if (official) show("NMOCD status now",official[5]||"Not recorded");
@@ -708,7 +698,6 @@
   }
   async function open(p) {
     if (!p?.manual || wellsByApi?.[p[2]]!==p || !nmPassesWellDate(p)) return;
-    returnToMap();
     clearPick();beginDetail();
     chooseExport({kind:"wells",point:p,api:p[2]});
     const box=$("detail");box.replaceChildren();details(box,p);nmWellActions(box,p);
@@ -732,7 +721,6 @@
   async function save(old,value) {
     await ensureWellsPts();
     const next=store.commit(old,value);
-    if (next) window.NMAutoOverlap?.track(next.manual.api);
     close();NMClickPanelUI.hide();
     if (old) {
       const p=wellsByApi[old.id], marker=nmWellMarkers.get(p);

@@ -9,13 +9,7 @@
      fine +-0.04 step .01, golden section on ln Di in [1e-3,100]/yr, 60 iterations, qi closed form). Eligible when ALL:
      n >= 12; Di converged (not at a bound) and > 0; 0 < b <= 1.5; R2_hyp - R2_exp >= 0.02. Modified-Arps tail at
      5 %/yr effective minimum decline. Otherwise the well uses exponential and the failed item is named.
-   VOLUMETRIC cases REMOVED (Long's ruling, Dec 27, 2026 — "only anything that uses formation depth data needs to
-     be removed"): the volumetric EUR and its SPE P50/P10 cases took their pay thickness h from formation depth
-     data — per-well h = REFERENCE base − top (autofit-derived/autofit-ext.js) and percentile h = formation-wide
-     base − top percentiles (autofit-derived/volumetric-thickness-pct.js). That depth data is Long's, not public,
-     so the volumetric display is out of the public edition; this panel no longer loads volumetrics-params.js,
-     the thickness-percentile file or the per-well volumetric file, and renders no volumetric figures. The
-     formation filter now groups wells by their GO-TECH summary formation tags only (data/wells-summary.js).
+   Formation filters use GO-TECH summary tags from the public well index.
      The DCA is computed from public production data and stays in full, Proven P90 minimum included. Where a
      summary line presents one estimated EUR figure, it is the as-fit (P50) figure; the P90 is shown alongside
      as the proven minimum.
@@ -145,41 +139,6 @@ function fitWell(d){
   if(f.bf&&f.bf[0]){f.asfit={};for(const h of HORIZONS){const rem=hypRemaining(f.bf[3],f.bf[2],f.bf[4],f.bf[7],h);f.asfit[h]={remaining:rem,eur:f.cum+rem};}}}
  return out;
 }
-/* ---------------- volumetric ---------------- */
-function volumetric(v,params){
- if(!Array.isArray(v))return {ok:false,code:v};
- const [group,acres,h]=v,P=params?.formations?.[group];
- if(!P)return {ok:false,code:"params",text:"no parameter entry for "+group+" in volumetrics-params.js"};
- const val=k=>Number(P[k]?.value);
- const ntg=Number.isFinite(val("netToGross"))?val("netToGross"):1;
- const base=acres*h*ntg*val("porosity")*(1-val("waterSaturation"));
- const oil=7758*base/val("formationVolumeFactorOil")*val("recoveryFactorOil");
- const gas=43560*base/val("formationVolumeFactorGas")*val("recoveryFactorGas")/1000;
- return {ok:Number.isFinite(oil)&&Number.isFinite(gas),group,acres,h,ntg,oil,gas};
-}
-/* P50/P10 (SPE): every archive well of the pull (same wells as the DCA rows). Per-well record from volumetric-pct-wells.js:
-   [group index (-1 none), drainage acres, wells of the group in the section] (same drainage rule as the volumetric case).
-   h = sum over the group's mapped reference formations of the formation-wide percentile thickness (P50 median, P10 90th pct).
-   A formation without thickness data -> the well is excluded and that formation named (never estimated, never zero-filled). */
-const pctTable=tp=>tp===undefined?root.NM_VOL_THICKNESS_PCT:tp;
-const pctWells=pw=>pw===undefined?root.NM_VOL_PCT_WELLS:pw;
-const groupOf=(api,pw)=>{pw=pctWells(pw);const r=pw?.wells?.[api];if(!r)return null;return r[0]<0?NOGROUP:pw.groups[r[0]];};
-function volumetricPct(api,params,which,tp,pw,hExisting){
- tp=pctTable(tp);pw=pctWells(pw);
- if(!tp?.formations||!tp?.groups)return {ok:false,code:"nopct",text:"thickness percentile file not loaded"};
- if(!pw?.wells)return {ok:false,code:"nopw",text:"per-well formation/drainage file not loaded"};
- const r=pw.wells[api];if(!r)return {ok:false,code:"noarchive",text:"not in the packaged archive"};
- if(r[0]<0)return {ok:false,code:"nothick",group:NOGROUP,missing:[NOGROUP],text:"no thickness data: "+NOGROUP.toLowerCase()};
- const group=pw.groups[r[0]],G=tp.groups[group];
- if(!G)return {ok:false,code:"nothick",group,missing:[group+" (GO-TECH group with no mapped reference formation)"],text:"no thickness data: GO-TECH group "+group+" has no mapped reference formation"};
- const missing=[],used=[];let h=0;
- for(const k of G.refs){const f=tp.formations[k];const t=f&&f.n>0?f[which]:null;
-  if(!Number.isFinite(t)){missing.push(f?.name||k);continue;}h+=t;used.push([k,t]);}
- if(!used.length||missing.length)return {ok:false,code:"nothick",group,missing,text:"no thickness data for "+missing.join(", ")};
- if(!Number.isFinite(r[1]))return {ok:false,code:"noarea",group,text:"no section geometry for the summary location (drainage area unknown)"};
- const out=volumetric([group,r[1],h],params);return Object.assign(out,{which,parts:used,hExisting:Number.isFinite(hExisting)?hExisting:null,nSec:r[2]});
-}
-const pctGroupLabel=(group,tp)=>{tp=pctTable(tp);const G=tp?.groups?.[group];return G?group+" ("+G.refs.map(k=>tp.formations[k]?.name||k).join(" + ")+")":group;};
 /* ---------------- roll-up ---------------- */
 /* base rows: [cumO,cumG,maskO,maskG,qO,bO,qG,bG]; ext rec: {bo,bg,wo,wg,op,sec,l,a,v} */
 function rollup(apis,wells){ // kept for operator-rank.js compatibility (exponential only)
@@ -193,42 +152,27 @@ function rollup(apis,wells){ // kept for operator-rank.js compatibility (exponen
  }
  return out;
 }
-function wellCases(api,base,ext,params,tp,pw){
+function wellCases(api,base,ext){
  const w=base[api],e=ext?.[api];if(!w)return null;
  const out={api};
- const vol=e?volumetric(e.v,params):{ok:false,code:"noext"};
- const hx=Array.isArray(e?.v)?e.v[2]:null;
- const p50=volumetricPct(api,params,"p50",tp,pw,hx),p10=volumetricPct(api,params,"p10",tp,pw,hx);
  for(const [ph,ci,mi,qi,bi,bk] of [["oil",0,2,4,5,"bo"],["gas",1,3,6,7,"bg"]]){
-  const r={cum:w[ci],mask:w[mi],supported:w[mi]===0,min:{},asfit:{},bf:e?.[bk]||null,method:null,vol:vol.ok?vol[ph]:null,p50:p50.ok?p50[ph]:null,p10:p10.ok?p10[ph]:null};
+  const r={cum:w[ci],mask:w[mi],supported:w[mi]===0,min:{},asfit:{},bf:e?.[bk]||null,method:null};
   if(r.supported){
    const elig=r.bf&&r.bf[0]===1;r.method=elig?"b":"exp";
    for(const h of HORIZONS){r.min[h]=w[ci]+remaining(w[qi],w[bi],h);r.asfit[h]=elig?w[ci]+hypRemaining(r.bf[3],r.bf[2],r.bf[4],r.bf[7],h):r.min[h];}
   }
   out[ph]=r;
  }
- out.volInfo=vol;out.p50Info=p50;out.p10Info=p10;return out;
+ return out;
 }
-function rollupFull(apis,base,ext,params,tp,pw){
- const out={wells:apis.length,dataWells:0,volOk:0,volFail:{},pct:{p50Ok:0,p10Ok:0,formations:{},groups:{},noThick:{},other:{},available:!!pctTable(tp)?.formations&&!!pctWells(pw)?.wells}};
- for(const ph of ["oil","gas"])out[ph]={phase:ph,unit:unit(ph),wells:apis.length,inArchive:0,supported:0,nB:0,nE:0,cumSupported:0,min:{},asfit:{},vol:0,volN:0,p50:0,p50N:0,p10:0,p10N:0,failBits:{}};
+function rollupFull(apis,base,ext){
+ const out={wells:apis.length,dataWells:0};
+ for(const ph of ["oil","gas"])out[ph]={phase:ph,unit:unit(ph),wells:apis.length,inArchive:0,supported:0,nB:0,nE:0,cumSupported:0,min:{},asfit:{},failBits:{}};
  for(const ph of ["oil","gas"])for(const h of HORIZONS){out[ph].min[h]=0;out[ph].asfit[h]=0;}
  for(const api of apis){
-  const c=wellCases(api,base,ext,params,tp,pw);if(!c)continue;out.dataWells++;
-  if(c.volInfo.ok)out.volOk++;else{const k=String(c.volInfo.code);out.volFail[k]=(out.volFail[k]||0)+1;}
-  const P=out.pct;
-  if(c.p50Info.ok)P.p50Ok++;if(c.p10Info.ok)P.p10Ok++;
-  if(c.p50Info.ok){const g=c.p50Info.group,n=pctGroupLabel(g,tp);P.formations[n]=(P.formations[n]||0)+1;
-   const G=P.groups[g]||(P.groups[g]={wells:0,h50:c.p50Info.h,h10:c.p10Info.ok?c.p10Info.h:null,oil50:0,oil10:0,gas50:0,gas10:0});
-   G.wells++;G.oil50+=c.p50Info.oil;G.gas50+=c.p50Info.gas;if(c.p10Info.ok){G.oil10+=c.p10Info.oil;G.gas10+=c.p10Info.gas;}}
-  else{const i=c.p50Info,code=String(i.code);
-   if(code==="nothick")for(const n of i.missing)P.noThick[n]=(P.noThick[n]||0)+1;
-   else P.other[code]=(P.other[code]||0)+1;}
+  const c=wellCases(api,base,ext);if(!c)continue;out.dataWells++;
   for(const ph of ["oil","gas"]){
    const r=out[ph],x=c[ph];r.inArchive++;
-   if(x.vol!=null){r.vol+=x.vol;r.volN++;}
-   if(x.p50!=null){r.p50+=x.p50;r.p50N++;}
-   if(x.p10!=null){r.p10+=x.p10;r.p10N++;}
    if(!x.supported){for(const [bit] of BITS)if(x.mask&bit)r.failBits[bit]=(r.failBits[bit]||0)+1;continue;}
    r.supported++;r.cumSupported+=x.cum;if(x.method==="b")r.nB++;else r.nE++;
    for(const h of HORIZONS){r.min[h]+=x.min[h];r.asfit[h]+=x.asfit[h];}
@@ -331,16 +275,12 @@ function mount({after,loadScript,wellsIn,summary,operatorOf}){
  after.after(box);box.after(countyHost);
  const store=root.NMMapStates.map2d,saved=store.read("autofit");
  let horizon=HORIZONS.includes(saved.horizon)?saved.horizon:20,rankCase=CASES.some(([k])=>k===saved.rankCase)?saved.rankCase:"asfit";
- let seq=0,opFilter=typeof saved.operator==="string"?saved.operator:null,data=null,ext=null,params=null,loading=null,current=null;
+ let seq=0,opFilter=typeof saved.operator==="string"?saved.operator:null,data=null,ext=null,loading=null,current=null;
  if(opFilter)document.body.dataset.autofitOperator=opFilter;
  const loadData=()=>loading??=(async()=>{
   if(!window.NM_AUTOFIT_WELLS)await loadScript("autofit-data/autofit-wells.js");
   if(!window.NM_AUTOFIT_EXT)await loadScript("autofit-derived/autofit-ext.js");
-  /* Volumetric cases removed (Dec 27, 2026): this panel no longer loads volumetrics-params.js,
-     autofit-derived/volumetric-thickness-pct.js or autofit-derived/volumetric-pct-wells.js. The formation
-     filter groups wells by their GO-TECH summary formation tags (data/wells-summary.js, via summaryGroup) —
-     the same first-tag rule the removed per-well file used, from public GO-TECH data only. */
-  data=window.NM_AUTOFIT_WELLS;ext=window.NM_AUTOFIT_EXT;params=null;
+  data=window.NM_AUTOFIT_WELLS;ext=window.NM_AUTOFIT_EXT;
   if(!data?.wells)throw Error("Auto-fit data file did not define NM_AUTOFIT_WELLS");
   if(!ext?.wells)throw Error("Derived auto-fit file did not define NM_AUTOFIT_EXT");
   return window.NM_AUTOFIT_WELLS;
@@ -353,7 +293,7 @@ function mount({after,loadScript,wellsIn,summary,operatorOf}){
  const FM_CHOICES=["Bone Spring","Wolfcamp","Delaware","Grayburg-San Andres","Glorieta-Yeso","Other",NOGROUP];
  let fmFilter=null,ivFilter=null,sumFm=null;
  const summaryGroup=api=>{if(!sumFm&&Array.isArray(root.NM_WELLS_SUMMARY)){sumFm=new Map();for(const w of root.NM_WELLS_SUMMARY)sumFm.set(w.api,w.formations?.[0]||NOGROUP);}return sumFm?.get(api)||null;};
- const fmOf=api=>groupOf(api)||summaryGroup(api)||NOGROUP;
+ const fmOf=api=>summaryGroup(api)||NOGROUP;
  // A plot launched from the point panel belongs to that panel's view.
  function preferences(owner="map2d"){
   if(owner==="map2d")return {owner,horizon,opFilter,fmFilter,ivFilter};
@@ -512,7 +452,7 @@ function mount({after,loadScript,wellsIn,summary,operatorOf}){
  function renderGroup(){
   if(!group?.all||pane.hidden)return;
   const prefs=preferences(group.owner),{horizon,opFilter,fmFilter}=prefs;
-  const apis=applyFilter(group.all,prefs),res=rollupFull(apis,data.wells,ext.wells,params);
+  const apis=applyFilter(group.all,prefs),res=rollupFull(apis,data.wells,ext.wells);
   pbody.replaceChildren();filterNote(pbody,prefs);
   const ctl=el(pbody,"div",null,{className:"af-controls"});horizonSelect(ctl,"afPaneHorizon",group.owner);
   el(ctl,"span","Anchor: end of "+data.meta.anchor+" · window "+data.meta.window.join(" – "),{className:"autofit-note"});
@@ -626,7 +566,7 @@ function mount({after,loadScript,wellsIn,summary,operatorOf}){
   if(kind==="sections"||kind==="townships")apis=await wellsIn(kind,id);
   else if(kind==="lease")apis=extApis(e=>e.l===id);else if(kind==="agreement")apis=extApis(e=>e.a===id);else return null;
   const prefs=preferences(owner),{horizon,opFilter,fmFilter}=prefs;
-  apis=applyFilter(apis,prefs);const res=rollupFull(apis,data.wells,ext.wells,params);
+  apis=applyFilter(apis,prefs);const res=rollupFull(apis,data.wells,ext.wells);
   return {res,horizon,filter:opFilter,fmFilter:fmFilter?fmLabel(prefs):null,label:kind==="lease"?leaseLabel(id):kind==="agreement"?"Agreement "+id:(kind==="sections"?"Section ":"Township ")+id};
  }
  /* ---- county panel: Lea / Eddy / both toggle ---- */
@@ -646,7 +586,7 @@ function mount({after,loadScript,wellsIn,summary,operatorOf}){
   const which=ctog.value,list=which==="both"?["Lea","Eddy"]:[which];
   for(const c of list){
    const apis=applyFilter(Object.keys(data.wells).filter(a=>a.startsWith(c==="Lea"?"30025":"30015")));
-   const res=rollupFull(apis,data.wells,ext.wells,params);
+   const res=rollupFull(apis,data.wells,ext.wells);
    const h=el(cout,"h4",c+" County");h.dataset.county=c;
    const tb=casesTable(cout,res);tb.dataset.county=c;
   }
@@ -669,7 +609,7 @@ function mount({after,loadScript,wellsIn,summary,operatorOf}){
  function computeOps(){
   const groups=new Map();opRowsFm=fmLabel();
   for(const api of applyFm(Object.keys(data.wells))){const n=opName(api);if(!groups.has(n))groups.set(n,[]);groups.get(n).push(api);}
-  opRows=[...groups].map(([name,apis])=>({name,apis,res:rollupFull(apis,data.wells,ext.wells,params)}));
+  opRows=[...groups].map(([name,apis])=>({name,apis,res:rollupFull(apis,data.wells,ext.wells)}));
  }
  const caseVal=(res,ph)=>{const r=res[ph];return r.supported?r[rankCase][horizon]:-1;};
  function renderOps(){
@@ -704,8 +644,8 @@ function mount({after,loadScript,wellsIn,summary,operatorOf}){
  return Object.freeze({selectWell,openWellPlot,selectCell,selectLease,selectAgreement,selectCounty,selectOperator,clear,loadData,summaryFor,setFilter,setFormationFilter:setFm,
   filter:()=>opFilter,formationFilter:()=>fmFilter?[...fmFilter]:null,horizon:owner=>preferences(owner).horizon,setHorizon:h=>{horizon=h;changed();},leaseLabel,
   state:()=>({pane:!pane.hidden,group:group&&{kind:group.kind,id:group.id,label:group.label},filter:opFilter,formationFilter:fmFilter?[...fmFilter]:null,horizon,rankCase}),
-  _internals:{rollupFull,wellCases,groupPlot,opName,fmOf,volumetric,volumetricPct,data:()=>data,ext:()=>ext,params:()=>params,opRows:()=>opRows}});
+  _internals:{rollupFull,wellCases,groupPlot,opName,fmOf,data:()=>data,ext:()=>ext,opRows:()=>opRows}});
 }
-root.NMAutofitEUR=Object.freeze({seriesFromHistory,fitPhase,fitWell,remaining,rollup,rollupFull,wellCases,groupPlot,hypFit,hypCum,hypRemaining,hypRate,bfactorTest,volumetric,volumetricPct,groupOf,makeFloating,mount,
+root.NMAutofitEUR=Object.freeze({seriesFromHistory,fitPhase,fitWell,remaining,rollup,rollupFull,wellCases,groupPlot,hypFit,hypCum,hypRemaining,hypRate,bfactorTest,makeFloating,mount,
  constants:Object.freeze({WINDOW,NMIN,R2MIN,DEMIN,DEMAX,HORIZONS,DMIN}),CAVEAT,BF_FAIL});
 })(globalThis);

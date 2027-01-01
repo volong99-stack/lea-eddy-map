@@ -42,12 +42,11 @@ function select(scope,index){
  if(!field||!scope.key||!scope.formation||scope.county&&!counties.includes(scope.county)||
    scope.kind==="county"&&(!counties.includes(scope.key)||scope.county&&scope.key!==scope.county))
    throw Error("Choose a specific section, township/range or county.");
- if(scope.kind==="townships"&&["T21S R25E","T21S R26E"].includes(scope.key))
-   throw Error("Township geometry is awaiting join verification.");
+ const reportingKey=scope.key.replace(/^T20\.2S /,"T20H ");
  const rows=[],areas=new Set(),seen=new Set();
  const counts={indexed:0,outsideCounty:0,otherFormation:0,mixed:0,matched:0};
  for(const w of index.wells){
-   if(w[field]!==scope.key||seen.has(w.api))continue;
+   if(w[field]!==reportingKey||seen.has(w.api))continue;
    seen.add(w.api);counts.indexed++;
    if(scope.county&&scope.county!==w.county){counts.outsideCounty++;continue;}
    if(byMulti){

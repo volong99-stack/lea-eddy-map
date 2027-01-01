@@ -392,7 +392,6 @@ function mount(api){
   el("div","mcp-note","Source: New Mexico OCD well inventory",box);
   const table=rows(box,[["API",p[2]],["Well name",p[3]],["Operator",opNote(p[6],opRecorded(p))],["OCD status",p[5]],["Type",p[4]],["County",p[7]],
     ...window.NMBottomHoleFacilities.wellRows(p),["Spud date",p[9]||p[10]],["Measured depth (ft)",p[11]],["True vertical depth (ft)",p[12]]]);
-  api.appendPermitDate?.(table,p);
   const X=window.LeaEddyOfficialWellLinks;if(!X)return;
   const links=el("div",null,null,box);let same=[],sum=null;
   try{same=(await api.wellPoints?.()||[]).filter(q=>apiOf(q)===id);sum=await api.wellSummary?.(id)||null;}catch{}
@@ -415,10 +414,9 @@ function mount(api){
   return d;
  }
  const apiOf=p=>p?.manual?null:String(p?.[2]??"").replace(/-/g,"").slice(0,10);
- // o.point = formation point; o.xy = schematic feet when the caller has them; o.extra = surfaces shown by the caller but not switched on.
  async function collect(latlng,layerPoint,o={}){
   lazyIdx();
-  const view=o.view||"map2d",onMap=view==="map2d",viewState=window.NMMapStates[view];
+  const view=o.view||"map2d",onMap=view==="map2d";
   const at=latlng||{lng:NaN,lat:NaN},lon=at.lng,lat=at.lat,out={lon,lat,point:o.point||null};
   const sec=secIdx.find(lon,lat)[0]||null,twp=twpIdx.find(lon,lat)[0]||null,cnt=cntIdx.find(lon,lat)[0]||null;
   out.location={countyRecord:cnt?.properties,section:sec?.properties||null,township:twp?.properties?.key||sec?.properties?.twp||null,county:(cnt?.properties?.name||"").replace(/ County$/,"")||sec?.properties?.county||null};
@@ -449,27 +447,6 @@ function mount(api){
     }
    }catch(e){out.sloError=String(e.message||e);}
   }
-  // Every surface that is on: depth and pressure at the point, plus the section-center value while the overlay is on.
-  const RF=window.NMReferenceFaces;
-  if(RF?.valuesAtXY&&!o.noSurfaces){try{
-   let meshes;
-   if(onMap){
-    await RF.settled();
-    meshes=[...RF.getState().meshes];
-   }else{
-    meshes=(await Promise.all(viewState.onKeys().map(k=>RF.loadSurface(k)))).filter(Boolean);
-   }
-   for(const m of o.extra||[])if(m&&!meshes.some(x=>x.key===m.key))meshes.push(m);
-   out.surfaces=[];
-   if(meshes.length){
-    const {projector:P}=await RF.ensureReferenceAssets(),xy=o.point?[o.point.x,o.point.y]:o.xy||P.lonLatToXY(lon,lat)||[NaN,NaN];
-    out.surfaces=RF.valuesAtXY(xy[0],xy[1],meshes);
-    out.overlayOn=viewState.get().overlay.on;
-    if(out.overlayOn){const key=o.point||o.xy?P.cellAt(xy[0],xy[1])?.key:sec?.properties?.key;
-     const sv=await window.NMPlssOverlayUI.valuesAtSection(key||"none",meshes);
-     for(const x of out.surfaces){const m=sv.find(y=>y.key===x.key);if(m)Object.assign(x,{sectionReported:m.reported,sectionValue:m.value,sectionPsi:m.psi,sectionRegional:m.regional,sectionPsiStatus:m.psiStatus,inGrid:m.inGrid});}}
-   }
-  }catch(e){out.surfaceError=String(e.message||e);}}
   const wellsOn=!onMap||$("lyWells")?.checked;
   out.wells=wellsOn?(o.wells!==undefined?o.wells:layerPoint?await api.wells?.(latlng,layerPoint):null):null;
   // The one well this click is about: the point's API, or the well marker(s) hit when they share one API.
@@ -478,8 +455,7 @@ function mount(api){
    if(i>0)list.unshift(list.splice(i,1)[0]);
   }
   const ids=[...new Set(out.wells?.at?out.wells.list.map(w=>apiOf(w.p)):[])];
-  out.api10=o.point?o.point.api10:ids.length===1&&/^\d{10}$/.test(ids[0])?ids[0]:layerPoint&&ids.length?ids[0]:null;
-  if(!o.noTops&&viewState.get().points){try{out.tops=out.api10?await window.NMGeologyPoints.byApi(out.api10):o.point?[o.point]:null;}catch(e){out.topsError=String(e.message||e);}}
+  out.api10=ids.length===1&&/^\d{10}$/.test(ids[0])?ids[0]:layerPoint&&ids.length?ids[0]:null;
   if(out.api10&&wellsOn)try{out.summary=await api.wellSummary?.(out.api10)||null;}catch(e){out.summaryError=String(e.message||e);}
   return out;
  }
@@ -491,27 +467,9 @@ function mount(api){
   for(const k of ["title","subtitle","locationRows"])opts[k]=valueOf(opts[k]);
   const d={...raw};
   if(opts.isolated)return {d,opts};
-  const onMap=view==="map2d",ss=window.NMMapStates[view],settings=ss.get(),active=new Set(ss.onKeys());
-  const extra=new Set(onMap?window.NMGeoPointsUI?.status()?.extraKeys:[]);
-  const hostView=view==="reference3d"?window.NMGeoWorkbench:view==="contour2d"?window.NMContourWorkbench:null;
-  const flags=hostView?.panelVisibility?.()||{surfaces:!!$("lyFaces")?.checked,points:false,
-    sections:!!$("lyPlssLabels")?.checked,townships:!!$("lyPlssLabels")?.checked,overlay:settings.overlay.on};
-  d.flags=flags;
+  const onMap=view==="map2d",labels=!!$("lyPlssLabels")?.checked;
+  d.flags={sections:labels,townships:labels};
   d.onMap=onMap;
-  d.pressureMetric=settings.overlay.metric==="pressure";
-  const keyOn=k=>active.has(k)||flags.displayedKey===k;
-  // A manual "Show on 2D map" pin identifies one record without enabling a point layer.
-  const pointOn=p=>view==="map2d"
-    ? (pin&&p===raw.point)||extra.has(p.key)||window.NMReferenceStage?.hasPoint?.(p.id)
-    : flags.points&&keyOn(p.key);
-  if(d.point&&!pointOn(d.point)){
-   d.point=null;opts.title="At this point";opts.subtitle=null;opts.locationRows=[];opts.after=null;
-  }
-  opts.others=opts.others?.filter(pointOn);opts.far=opts.far?.filter(pointOn);
-  d.tops=d.tops?.filter(pointOn);
-  d.overlayOn=d.overlayOn&&flags.overlay;
-  d.surfaces=d.surfaces?.filter(x=>keyOn(x.key)&&(flags.surfaces||d.overlayOn));
-  if(!flags.surfaces&&!d.overlayOn)d.surfaceError=null;
   d.showWells=!onMap||!!$("lyWells")?.checked;
   if(onMap){
    const passes=api.wellFilter?.()||(()=>true);
@@ -520,7 +478,6 @@ function mount(api){
    d.facilities=$("lyFacilities").checked?raw.facilities.filter(h=>!county||h.feature.properties.county===county):[];
   }
   if(!d.wells?.at||!d.wells.list.some(w=>apiOf(w.p)===d.api10)){d.api10=null;d.summary=null;}
-  if(!d.api10&&!d.point){d.tops=null;d.topsError=null;}
   d.showOwner=onMap?Object.values(catOn).some(Boolean):!!d.owners.length;
   if(onMap){
    d.owners=d.owners.filter(o=>catOn[o.category]!==false);
@@ -540,28 +497,14 @@ function mount(api){
   htitle.textContent=opts.title||"At this point";
   sub.textContent=opts.subtitle||(Number.isFinite(d.lat)?d.lat.toFixed(5)+", "+d.lon.toFixed(5):"");
   panel.dataset.view=opts.view||"map2d";
-  if(d.point)panel.dataset.point=d.point.id;else delete panel.dataset.point;
   const owner=panel.dataset.owner,AF=window.NMAutofitUI,helpers={section,rows,item,none,recordRow,srpLink,caseRecord};
   for(const blk of opts.before||[])blk(body,helpers);
   if(opts.isolated)return;
-  const pt=d.point,ocd0=d.api10&&d.wells?.at?d.wells.list.find(w=>!w.p.manual&&apiOf(w.p)===d.api10)?.p:null;
-  const NOTREF="reported, not reference-grade",EST="source estimate, assumption-derived, never measured";
-  const WHY={reported_top:"reported tops carry no pressure",supplied_zero:"the source supplies 0 psi here, unverified",missing:"no source estimate here",mixed_or_invalid:"source inputs here are incomplete"};
-  // 0 The formation point itself
-  if(pt){const I=section("Formation point","point");
-   rows(I,[["Point ID",pt.id],["API",pt.api||"none recorded"],["Well name",ocd0?.[3]],["Operator",ocd0?.[6]],
-    ["Formation",pt.name+" ["+pt.key+"]"],["Top",Number.isFinite(pt.top)?fmtN(pt.top,1)+" ft, positive down":"no value"],["Base",Number.isFinite(pt.base)?fmtN(pt.base,1)+" ft":null],
-    ["Pressure",Number.isFinite(pt.psi)&&pt.psi>0&&!(pt.psiMethod===2&&d.flags.regional===false)?fmtN(pt.psi)+" psi ("+EST+"; method "+pt.psiMethod+")":null],["Source",pt.source==="ref"?"Reference":NOTREF]]);
-   if(opts.others?.length){const D=el("details",null,null,I);el("summary",null,"Other formation points within "+NEAR_FT+" ft ("+opts.others.length+")",D);D.open=opts.others.length<=6;
-    for(const p of opts.others.slice(0,60)){const b=item(D,p.name+" ["+p.key+"] · "+(Number.isFinite(p.top)?fmtN(p.top,1)+" ft":"no top"),["API "+(p.api||"none")+" · "+p.label],()=>opts.openOther(p));b.dataset.point=p.id;}
-    if(opts.others.length>60)el("div","mcp-note","Nearest 60 listed.",D);}
-  }
   // 1 Location / legal section
   const L1=section("Location / legal section","location");
   const s=d.location.section,secOn=d.flags.sections,twpOn=d.flags.townships;
    const county=(!d.onMap||$("lyCounty")?.checked)&&d.location.county;
-  rows(L1,[["PLSS section",pt&&secOn?(pt.cell||"none — outside the schematic PLSS grid"):null],
-   [pt?"Records section":"Section",secOn&&s?"Sec "+s.sec:null],["Township / range",twpOn?d.location.township:null],
+  rows(L1,[["Section",secOn&&s?"Sec "+s.sec:null],["Township / range",twpOn?d.location.township:null],
    ["County",county?county+" County":null],["PLSS key",secOn?s?.key:null],["PLSS ID",secOn?s?.plssid:null],
    ["Source",secOn||twpOn||county?[secOn||twpOn?"BLM PLSS":null,county?"bundled county boundaries":null].filter(Boolean).join(" · "):null],
    ["Coordinates",Number.isFinite(d.lat)?d.lat.toFixed(5)+", "+d.lon.toFixed(5)+" (WGS84)":null],...(opts.locationRows||[])]);
@@ -578,31 +521,6 @@ function mount(api){
     });
     if(!refreshing&&h===d.facilities[0])row.restore();
    }
-  }
-  // Tops at this well, from the shared point set
-  if(d.tops?.length||d.topsError){const T=section("Formation tops at this well"+(d.api10?" · API "+d.api10:""),"tops");
-   if(d.topsError)none(T,"tops could not load: "+d.topsError);
-   else if(!d.tops?.length)none(T,"none — no formation top carries this API");
-   else{const tb=el("table",null,null,T),hr=el("tr",null,null,tb);for(const h of ["Formation","Top ft","Pressure psi (estimate)","Source"])el("td",null,h,hr).style.fontWeight="600";
-    for(const x of d.tops){const tr=el("tr",null,null,tb);tr.dataset.point=x.id;if(pt&&x.id===pt.id)tr.style.background="#e6f3f1";
-     el("td",null,x.name+" ["+x.key+"]",tr);el("td",null,Number.isFinite(x.top)?fmtN(x.top,1):"no value",tr);el("td",null,Number.isFinite(x.psi)&&x.psi>0&&!(x.psiMethod===2&&d.flags.regional===false)?fmtN(x.psi):"no value",tr);el("td",null,x.source==="ref"?"Reference":NOTREF,tr);}
-    el("div","mcp-note","As-reported feet; datum and MD/TVD unverified. Pressure: "+EST+".",T);}
-  }
-  // Surfaces that are on
-  if(d.surfaceError)none(section("Formation surfaces on","surface"),"surfaces could not be read: "+d.surfaceError);
-  else if(d.surfaces?.length){const F=section("Formation surfaces on ("+d.surfaces.length+")","surface");
-
-   const pressureMetric=d.pressureMetric;
-   for(const x of d.surfaces){
-    const rep=x.reported,where=rep?NOTREF:"Reference",psi=(v,st,reg)=>v!=null?fmtN(v)+" psi ("+EST+(reg?"; includes a regional estimate":"")+")":"no value — "+(WHY[st]||"no source estimate here");
-    const t=rows(F,[["Surface",x.name+" ["+x.key+"]"],...(d.flags.surfaces?[
-     [x.value==null?"At this point":"Depth here",x.value==null?"no value — this surface does not cover the point":fmtN(x.value)+" ft, positive down ("+where+")"],
-     ["Pressure here",x.value==null||x.regional&&d.flags.regional===false?null:psi(x.psi,x.psiStatus,x.regional)]]:[]),
-     ["PLSS overlay (section center)",!d.overlayOn?null:x.inGrid===false?"no value — no schematic grid cell for this section":x.sectionValue==null?"no value — the surface does not cover the section center":
-      fmtN(x.sectionValue)+" ft"+(x.sectionReported?" ("+NOTREF+")":"")+" · "+(x.sectionPsi!=null&&!(x.sectionRegional&&d.flags.regional===false)?fmtN(x.sectionPsi)+" psi (source estimate)":"no pressure value")+(pressureMetric?" · shaded by pressure":" · shaded by depth")]]);
-    t.dataset.surface=x.key;t.style.borderTop="1px solid #eee7d8";
-   }
-   if(d.surfaces.length)el("div","mcp-note","Surfaces are schematic; datum unverified."+(d.surfaces.some(x=>x.reported)?" "+(window.NMReferenceFaces.binding().reportedCaveat||"")+".":""),F);
   }
   // 2 Wells
   if(d.showWells){
@@ -626,7 +544,7 @@ function mount(api){
    else rows(Q,[["Cumulative",fmtN(w.cum_oil||0)+" bbl oil · "+fmtN(w.cum_gas||0)+" Mcf gas"],["Last 12 months",fmtN(w.oil12||0)+" bbl · "+fmtN(w.gas12||0)+" Mcf"],
     ["Latest month",(w.last_ym||"—")+": "+fmtN(w.cur_oil||0)+" bbl · "+fmtN(w.cur_gas||0)+" Mcf"],["First month",w.first_ym],["Reporting group",(w.formations||[]).join(", ")]]);
    if(AF&&w){const holder=el("div",null,null,Q);dcaBlock(holder,null,null,"well");
-    AF.loadData().then(()=>{const X=AF._internals;holder.replaceChildren();dcaBlock(holder,{res:X.rollupFull([d.api10],X.data().wells,X.ext().wells,X.params()),horizon:AF.horizon(owner)},()=>{if(owner==="map2d")AF.selectWell(d.api10);AF.openWellPlot(d.api10,owner);},"well");}).catch(e=>{holder.textContent="Auto-fit unavailable: "+(e.message||e);});}
+    AF.loadData().then(()=>{const X=AF._internals;holder.replaceChildren();dcaBlock(holder,{res:X.rollupFull([d.api10],X.data().wells,X.ext().wells),horizon:AF.horizon(owner)},()=>{if(owner==="map2d")AF.selectWell(d.api10);AF.openWellPlot(d.api10,owner);},"well");}).catch(e=>{holder.textContent="Auto-fit unavailable: "+(e.message||e);});}
   }
   // 3 Surface ownership — drawing and raw lookup stay independent of popup visibility.
   if(d.showOwner){
@@ -691,9 +609,6 @@ function mount(api){
   }
   for(const blk of opts.after||[])blk(body,helpers);
   // 8 Other enabled features
-  if(opts.far?.length){const X=section("Also under this click at this zoom ("+opts.far.length+")","other");
-   for(const p of opts.far.slice(0,30))item(X,p.name+" ["+p.key+"] · "+(Number.isFinite(p.top)?fmtN(p.top,1)+" ft":"no top"),["API "+(p.api||"none")+" · "+p.label],()=>opts.openOther(p)).dataset.point=p.id;
-   if(opts.far.length>30)el("div","mcp-note","First 30 listed. Zoom in to separate the rest.",X);}
   if(d.other?.length){
    const X=section("Other features at this point","other");
    for(const h of d.other){
@@ -723,7 +638,7 @@ function mount(api){
    if(panel.hidden||!current)return;
    const {raw,options}=current,y=body.scrollTop;
    const expanded=new Set([...body.querySelectorAll(".mcp-item[aria-expanded=true]")].map(b=>b.textContent));
-   if(panel.dataset.view==="map2d"&&raw.location&&$("lyProduction")?.checked&&raw.grid){
+   if(panel.dataset.view==="map2d"&&raw.location&&$("lyProduction")?.checked){
     raw.grid=api.gridInfo(raw.sec,raw.twp);
    }
    render(raw,options,true);
@@ -735,7 +650,7 @@ function mount(api){
  }
  const refreshMap=()=>{if(panel.dataset.view==="map2d")refresh();};
  document.addEventListener("change",e=>{
-  if(e.target?.matches?.('input[type=checkbox],input[name=grid],select')&&!panel.contains(e.target)&&
+  if(e.target?.matches?.('input[type=checkbox],input[name=grid],input[name=productionMode],select')&&!panel.contains(e.target)&&
      !e.target.closest("#nm-contour,#nm-3d-workbench,#sl-panel"))refreshMap();
  });
  ownListeners.add(refreshMap);
@@ -743,7 +658,6 @@ function mount(api){
  for(const [view,store] of Object.entries(window.NMMapStates)){
   store.subscribe(()=>{if(panel.dataset.view===view)refresh();});
  }
- window.addEventListener("nm-ref-faces-change",refreshMap);
  async function open(e){
   useHost(map.getContainer());panel.style.zIndex="";
   const t=++ticket;last={lat:e.latlng.lat,lng:e.latlng.lng};current=null;
@@ -752,8 +666,6 @@ function mount(api){
   const cp=(e&&e.latlng&&map.latLngToContainerPoint)?(()=>{const pt=map.latLngToContainerPoint(e.latlng),hr=hostRect();return {x:hr.left+pt.x,y:hr.top+pt.y};})():null;panel.hidden=false;place(cp);body.replaceChildren();el("div","mcp-note","Reading the map's records at this point…",body);
   sub.textContent=e.latlng.lat.toFixed(5)+", "+e.latlng.lng.toFixed(5);
   try{
-   const hits=api.geoPointsAt?.(e.layerPoint||map.latLngToLayerPoint(e.latlng))||[];
-   if(!e.manualId&&hits.length){await fillPoint(hits[0],hits.slice(1),t,{cp,view:"map2d",layerPoint:e.layerPoint});return;}
    const d=await collect(e.latlng,e.layerPoint,{manualId:e.manualId});if(t!==ticket)return;render(d);place(cp);
    if(e.manualId){
     const row=[...body.querySelectorAll(".mcp-row")].find(r=>r.dataset.wellApi===e.manualId);
@@ -761,48 +673,6 @@ function mount(api){
    }
    panel.dataset.ready=String(t);} // re-place at full height so it stays inside the map
   catch(err){if(t===ticket){body.replaceChildren();el("div","mcp-note","Could not read this point: "+(err.message||err),body);}}
- }
- /* Legal records use the OCD well point when the API joins, otherwise the pick's
-    registered position. Visible formations always belong to the caller. */
- const NEAR_FT=300;
- // Measure distance on the ground within the host's visible formation set.
- async function nearPoints(p,extra,view){
-  const G=window.NMGeologyPoints,keys=[...new Set([p.key,...G.shownKeys(window.NMMapStates[view]),...(extra||[]).map(m=>m?.key).filter(Boolean)])];
-  return (await Promise.all(keys.map(G.load))).flat().filter(q=>q.id!==p.id).map(q=>({q,d:Math.hypot(q.x-p.x,q.y-p.y)})).filter(h=>h.d<=NEAR_FT)
-   .sort((a,b)=>a.d-b.d||a.q.id.localeCompare(b.q.id)).map(h=>h.q);
- }
- // under = points overlapping the click on screen that are farther away than that (2D map, zoomed out).
- async function fillPoint(p,under,t,o){
-  const others=await nearPoints(p,o.extra,o.view),near=new Set(others.map(q=>q.id)),far=under.filter(q=>q.id!==p.id&&!near.has(q.id));
-  const wellsOn=()=>o.view!=="map2d"||$("lyWells")?.checked;
-  const ocd=p.api10&&wellsOn()?await pointForApi(p.api10):null,own=p.lat==null?null:L.latLng(p.lat,p.lng);
-  // On the 2D canvas retain the actual hit position, even when a schematic
-  // formation point and its API-joined well have different coordinates.
-  const latlng=o.layerPoint?map.layerPointToLatLng(o.layerPoint):ocd?.latlng||own;
-  const wells=ocd?{at:true,list:ocd.list.map(q=>({p:q,m:0})),note:"Joined by API to the OCD well inventory."}:null;
-  const nearby=o.layerPoint?await api.wells?.(latlng,o.layerPoint):null;
-  const combined=wells&&nearby?.at?{...wells,list:[...nearby.list,...wells.list.filter(w=>!nearby.list.some(h=>apiOf(h.p)===apiOf(w.p)))],note:nearby.list.some(w=>w.p.manual)?"Displayed wells and matching API records. Manual wells are labeled MANUAL.":"Displayed OCD wells and matching API records."}:wells||nearby;
-  const d=await collect(latlng,o.layerPoint,{view:o.view,point:p,wells:combined,extra:o.extra});if(t!==ticket)return;
-  render(d,{view:o.view,extra:o.extra,before:o.before,title:p.name+" · "+(p.api10?"API "+p.api10:"point "+p.id),subtitle:"Point "+p.id,others,
-   openOther:q=>showPoint({point:q,hostEl:o.hostEl,view:o.view,at:o.cp,extra:o.extra,leave:o.leave}),
-   locationRows:()=>[["Records read at",o.layerPoint?"Clicked map location":ocd?(wellsOn()?"OCD well point for this API":"Geographic registration of this pick"):own?"Schematic position":"No map position"]],
-   far,after:o.view!=="map2d"&&latlng?[b=>{const go=el("button","mcp-item","Show on 2D map",b);go.type="button";go.dataset.showOn2d="1";go.onclick=()=>{o.leave?.();showPointOnMap(p);};}]:null});
-  place(o.cp);panel.dataset.ready=String(t);last=latlng?{lat:latlng.lat,lng:latlng.lng}:null;
- }
- async function showPoint({point,pointId,others=[],hostEl=null,view="map2d",at=null,extra=null,leave=null,before=null}={}){
-  useHost(hostEl||map.getContainer(),view);const onMap=host===map.getContainer();panel.style.zIndex=onMap?"":"10060";
-  const t=++ticket;current=null;if(pin){map.removeLayer(pin);pin=null;}if(hl){map.removeLayer(hl);hl=null;}
-  panel.hidden=false;place(at);body.replaceChildren();el("div","mcp-note","Reading this point…",body);
-  try{
-   if(!point){const [k,i]=String(pointId).split(":");point=(await window.NMGeologyPoints.load(k))[Number(i)];if(!point)throw Error("No formation point "+pointId);}
-   if(t!==ticket)return;
-   if(onMap&&point.lat!=null){const ll=L.latLng(point.lat,point.lng),q=map.latLngToContainerPoint(ll),r=hostRect();pin=L.circleMarker(ll,{pane:"nmClickPin",radius:6,weight:2,color:"#c2410c",fill:false,interactive:false}).addTo(map);at=at||{x:r.left+q.x,y:r.top+q.y};}
-   await fillPoint(point,others,t,{cp:at,view,hostEl,extra,leave,before});
-  }catch(err){if(t===ticket){body.replaceChildren();el("div","mcp-note","Could not read this point: "+(err.message||err),body);}}
- }
- async function showPointOnMap(p){
-  if(p.lat!=null){map.setView([p.lat,p.lng],Math.max(map.getZoom(),14),{animate:false});await new Promise(r=>setTimeout(r,60));return showPoint({point:p});}
-  const ocd=p.api10&&await pointForApi(p.api10);if(ocd)return showOnMap(ocd.latlng);
  }
  /* Same single panel for another view: records for a geographic point (or none), floated over hostEl. */
  async function showRecords({latlng=null,xy=null,extra=null,at=null,hostEl=null,title,subtitle,view,before,after,locationRows,wellsList,isolated=false}={}){
@@ -843,7 +713,7 @@ function mount(api){
  }
  // Close when the 2D map is hidden and the panel belongs to the map.
  new MutationObserver(()=>{if(map.getContainer().hidden&&!panel.hidden&&(!host||host===map.getContainer()))hide();}).observe(map.getContainer(),{attributes:true,attributeFilter:["hidden"]});
- return {open,hide,refresh,showRecords,showPoint,showPointOnMap,pointForApi,sectionAt,sectionCentroid,showOnMap,highlighted:()=>hl?1:0,register:fn=>providers.push(fn),ownersAt,ensureOwnership,ensureRecords,recordsAt,
+ return {open,hide,refresh,showRecords,pointForApi,sectionAt,sectionCentroid,showOnMap,highlighted:()=>hl?1:0,register:fn=>providers.push(fn),ownersAt,ensureOwnership,ensureRecords,recordsAt,
   ownershipBase:ownBase,ownershipCategories:()=>({...catOn}),setOwnershipCategory:(c,on)=>{setCat(c,on);restyle();buildLegend();},
   ownershipVisibleCats:()=>ownLayer&&map.hasLayer(ownLayer)?TOGGLE_CATS.filter(c=>catOn[c]):[],onOwnership:f=>ownListeners.add(f),CATS,
   ownershipDrawnCounts:()=>{const out={};if(!ownLayer||!map.hasLayer(ownLayer))return out;ownLayer.eachLayer(l=>{const c=l.feature.properties.category;const vis=l.options.fill!==false&&l.options.fillOpacity>0;out[c]=(out[c]||0)+(vis?1:0);});return out;},

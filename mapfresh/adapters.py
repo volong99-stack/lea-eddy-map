@@ -148,6 +148,10 @@ def _wells(root, stage, obs):
         group["total"] += 1
     _joined(old, rows, "Wells")
     require(counts == _read(root / COUNTS, "NM_STATUS_COUNTS"), "Well status/county totals changed")
+    inventory = _read(root / "sublayers/inventory.js", "NMSublayerInventory")
+    for axis, i in (("status", 5), ("type", 4), ("direction", 13)):
+        actual = Counter(row[i] or "— not recorded —" for row in rows.values())
+        require(dict(actual) == inventory[axis], "Well inventory differs for " + axis)
     different = sum(old[k] != rows[k] for k in rows)
     require(not different, f"{different:,} well rows differ. Rebuild the dependent listings and verdicts together.")
     return _result({WELLS: len(rows), COUNTS: len(counts)})

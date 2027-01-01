@@ -93,8 +93,14 @@ def manifest(body):
     if body.count(TAG) != 1:
         raise ValueError('Missing or ambiguous Lea-Eddy version')
     m = json.loads(body.split(TAG)[1].split(END)[0])
-    if m['schema'] != 1:
+    if (m['schema'] != 1 or not re.fullmatch('[a-f0-9]{24}', m['id'])
+            or set(m['hashes']) != ALLOWED or not set(m['routes']).issubset(ALLOWED)
+            or len({s['id'] for s in m['sources']}) != len(m['sources'])
+            or not set(m['pins']).issubset(s['id'] for s in m['sources'])):
         raise ValueError('Unknown Lea-Eddy version')
+    for name, target in m['routes'].items():
+        if not re.fullmatch('mapfresh/versions/[a-f0-9]{24}/' + re.escape(m['hashes'][name] + Path(name).suffix), target):
+            raise ValueError('Layer route does not match its verified object')
     return m
 
 
@@ -121,6 +127,7 @@ class View:
         return public_file(self.meta['routes'].get(key, key))
 
     def check(self):
+        bind(self.body, self.meta, self.meta)  # also check all eager script bindings
         for rel, check in self.meta['hashes'].items():
             path = self / rel
             if path != path.resolve(strict=True) or digest(path) != check:
@@ -165,6 +172,14 @@ class View:
         if manifest(content) != meta:
             raise ValueError('Version manifest readback failed')
         self.check()
+        # The version graph also depends on fixed public projections outside
+        # the routed layers. A mixed installation must never become current.
+        inventory = public_file('mapfresh/dependencies.json')
+        if digest(inventory) != '4c36a0dd97c21f57a44d56ee8dc1fc0e65faeb89da3cf1cf209a4ee9633290d1':
+            raise ValueError('Dependency manifest belongs to another build')
+        for rel, expected in json.loads(inventory.read_bytes()).items():
+            if digest(public_file(rel)) != expected:
+                raise ValueError('Dependent layer changed outside this edition: ' + rel)
         if self.index.read_bytes() != self.body.encode('utf-8'):
             raise ValueError('Concurrent map change, retry required')
         atomic(self.index, content.encode('utf-8'))

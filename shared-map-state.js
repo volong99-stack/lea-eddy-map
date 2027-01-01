@@ -73,6 +73,13 @@ function createState(view){
   // Retain unknown fields from older documents. Control groups are independent
   // of the renderer subscription, so moving a panel never reloads a surface.
   const groups = record(saved.controls);
+  // A saved switch can only control a layer mounted by this public page.
+  function pruneLayers(ids){
+    const map=record(groups.map);
+    let changed=false;
+    for(const k of Object.keys(map))if(/^ly[A-Z]/.test(k)&&!ids.has(k)){delete map[k];changed=true;}
+    if(changed){dirty.add("map");persist();}
+  }
   const dirty = new Set(); // control groups this page has changed via save()
   let closed = false; // set by reset(): the saves of the closing page must not bring the old settings back
   function persist(){
@@ -150,7 +157,7 @@ function createState(view){
     return copy();
   }
   return Object.freeze({
-    KEY, EVENT, SIZE_MIN, SIZE_MAX, get: copy, set, read, save, reset,
+    KEY, EVENT, SIZE_MIN, SIZE_MAX, get: copy, set, read, save, reset, pruneLayers,
     subscribe(fn){ const h = e => fn(e.detail); global.addEventListener(EVENT, h); return () => global.removeEventListener(EVENT, h); },
     onKeys(){ return activeKeys(state); },
     // The formation a single-formation view opens with.

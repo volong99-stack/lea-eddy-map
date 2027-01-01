@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
 import secrets
+import socket
 import sys
 import threading
 
@@ -52,12 +53,27 @@ class Checks:
                 self.jobs.pop(k, None)
 
 
-def serve(run=runner.cycle):
+def provision():
+    """Create a private loopback capability beside this copy only, on first use."""
+    # Never search sibling maps, reuse another installation or distribute local.js.
+    cfg = PRIMARY / 'mapfresh/local.js'
+    if not cfg.exists():
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        settings = dict(port=port, key=secrets.token_hex(32))
+        atomic(cfg, ('window.LeaFreshLocal=' + encode(settings) + ';\n').encode('ascii'))
     cfg = public_file('mapfresh/local.js')
     settings = json.loads(cfg.read_text('ascii').split('=', 1)[1].strip().rstrip(';'))
     port, expected = settings['port'], settings['key']
     if type(port) is not int or not 1024 <= port <= 65535 or not re.fullmatch('[a-f0-9]{64}', expected):
         raise RuntimeError('Invalid local map settings')
+    return settings
+
+
+def serve(run=runner.cycle, open_map=False):
+    settings = provision()
+    port, expected = settings['port'], settings['key']
     checks = Checks(run)
 
     class Handler(BaseHTTPRequestHandler):
@@ -101,6 +117,9 @@ def serve(run=runner.cycle):
             self.reply(404)
 
     with ThreadingHTTPServer(('127.0.0.1', port), Handler) as server:
+        if open_map:
+            import webbrowser
+            webbrowser.open(public_file("index.html").as_uri())
         server.serve_forever()
 
 
@@ -108,7 +127,11 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser()
     p.add_argument('--publish-manifest', action='store_true',
                    help='Refresh this static checkout and generate its same-origin status.json.')
+    p.add_argument('--configure', action='store_true', help='Prepare private settings for this local copy only.')
     args = p.parse_args()
+    if args.configure:
+        provision()
+        sys.exit(0)
     if args.publish_manifest:
         result = runner.cycle(PRIMARY)
         atomic(PRIMARY / 'mapfresh/status.json', encode(result).encode())
