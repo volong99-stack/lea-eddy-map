@@ -334,9 +334,11 @@ function mount(api){
  function caseRecord(box,kind,p){
   const acres=p.acres!=null?fmtN(p.acres,2):null;
   if(kind==="stateLease"){rows(box,[["Lease number",p.id],["Lessee (OGRID name)",opNote(p.lessee,p.lesseeRecorded)],["OGRID",p.ogrid],["Acreage",acres],["Status",p.status],["Effective date",p.eff]]);
-   el("div","mcp-note","Source: "+(window.NM_STATE_LEASES?.provenance?.source||"NM State Land Office")+". No expiration date is supplied, and no web link to the SLO record is available here.",box);return;}
+   el("div","mcp-note","Source: "+(window.NM_STATE_LEASES?.provenance?.source||"NM State Land Office")+". No expiration date is supplied, and no web link to the SLO record is available here.",box);
+   sourceRunNote(box,"state_leases");return;}
   const nr=(p.nr||"").trim();
   el("div","mcp-note","Source: BLM MLRS · "+(api.caseLabels?.[kind]||"case record"),box);
+  sourceRunNote(box,"mlrs_"+kind);
   rows(box,[["Serial (CSE_NR)",nr],["Name",p.name],["Lessee","not in the bundled MLRS extract"],["Product",p.prod],["Commodity",p.cmmdty],["Case type",p.type],["Disposition / status",p.disp],["Effective",p.eff],[/^(2999|3999)/.test(p.exp) ? "MLRS placeholder" : "MLRS end date",p.exp],["Recorded acres",acres],["Formation",p.frmtn],["Producing",p.prdcng]]);
   el("div","mcp-note",srpMapped(nr)?"Open BLM SRP opens the Serial Register Page for "+nr+" directly. If BLM shows its system notice, accept it once and the page follows.":"No BLM SRP route is mapped for this serial.",box);
   const screen=window.NMNoCapableWell, verdict=screen?.state?.prep?.holding;
@@ -370,6 +372,32 @@ function mount(api){
   }
   appendOnrrIds(box,kind,nr,p);
  }
+ function sourceRunNote(box,sourceId){
+  if(!box||!sourceId)return;
+  let version={pins:{},sources:[]};
+  try{version=JSON.parse(document.getElementById("lea-version").textContent);}catch{}
+  if(!(version.sources||[]).some(s=>s.id===sourceId))return;
+  const pin=(version.pins||{})[sourceId]||{};
+  const registry=(version.sources||[]).find(s=>s.id===sourceId)||{};
+  const live=window.NMSourceFlags?.rows?.[sourceId]||null;
+  const vintage=live?.verifiedVintage||pin.vintage||registry.vintage||"Vintage not recorded";
+  const retrieved=live?.verifiedRetrieved||pin.retrieved||registry.retrieved||"";
+  let headline,reason;
+  if(live&&(live.status==="UPDATED"||live.status==="FRESH"||live.status==="CHECKED")){
+   headline=live.status==="UPDATED"?"Updated":"Checked on the last run";
+   reason=live.reason||"";
+  }else if(live){
+   headline="Not updated";
+   reason=live.reason||(live.status==="UNAVAILABLE"?"source unavailable":"This source did not update.");
+  }else{
+   headline="Not updated";
+   reason="No refresh result is loaded yet. This record is not marked fresh.";
+  }
+  const when=retrieved?" Retrieved "+retrieved+".":"";
+  const node=el("div","mcp-note","Source "+sourceId+": "+headline+(reason?". "+reason:"")+" Last verified vintage: "+vintage+"."+when,box);
+  node.dataset.sourceFlag=sourceId;
+  node.dataset.sourceState=headline;
+ }
  async function wellRecord(box,p){
   if(p.manual){
    NMManualUI.details(box,p);
@@ -390,6 +418,7 @@ function mount(api){
   const id=apiOf(p);
   if(panel.dataset.view==="map2d")api.wellActions?.(box,p);
   el("div","mcp-note","Source: New Mexico OCD well inventory",box);
+  sourceRunNote(box,"wells");
   const table=rows(box,[["API",p[2]],["Well name",p[3]],["Operator",opNote(p[6],opRecorded(p))],["OCD status",p[5]],["Type",p[4]],["County",p[7]],
     ...window.NMBottomHoleFacilities.wellRows(p),["Spud date",p[9]||p[10]],["Measured depth (ft)",p[11]],["True vertical depth (ft)",p[12]]]);
   const X=window.LeaEddyOfficialWellLinks;if(!X)return;
@@ -518,6 +547,7 @@ function mount(api){
       ["Operator (OGRID name)",opNote(f.ogrid_name,f.ogrid_name_recorded)||"Not recorded"],["District",f.district||f.district_code],
       ["County",f.county],["ULSTR",f.ulstr||"Not recorded"],["Latitude",f.latitude],["Longitude",f.longitude],
       ["Coordinate note",f.coordinateNote]]);
+     sourceRunNote(box,"facilities");
     });
     if(!refreshing&&h===d.facilities[0])row.restore();
    }
@@ -554,7 +584,7 @@ function mount(api){
   else for(const o of d.owners){const r=el("div",null,null,O);r.dataset.state="owner";r.dataset.category=o.category;const sw=el("span","sw",null,r);sw.style.background=CAT_COLOR[o.category]||"#777";
    el("span",null,o.category+" · "+o.ADMIN_AGENCY_CODE+(o.ADMIN_UNIT_NAME?" · "+o.ADMIN_UNIT_NAME:""),r);}
   if(d.ownerLoaded&&d.owners.length>1)el("div","mcp-note","More than one agency polygon covers this point after simplification (boundary).",O);
-  if(d.owners.length)el("div","mcp-note","Source: BLM Surface Management Agency (SMA)",O);
+  if(d.owners.length){el("div","mcp-note","Source: BLM Surface Management Agency (SMA)",O);sourceRunNote(O,"surface_ownership");}
   }
   // 4 Leases (numbers + lessee)
   if(d.recordsError)none(section("Leases and agreements","records"),"Records could not load: "+d.recordsError);
@@ -619,6 +649,7 @@ function mount(api){
      if(!record){el("div","mcp-note",[title,...preview].filter(Boolean).join(" · "),X);continue;}
      const r=recordRow(X,title,preview,h.open,box=>{
       el("div","mcp-note","Source: "+h.source,box);
+      if(h.kind==="ose")sourceRunNote(box,"ose");
       const fields=Object.entries(record).filter(([,v])=>v!=null&&v!=="");
       rows(box,fields.map(([k,v])=>[k.replace(/_/g," "),typeof v==="object"?JSON.stringify(v):String(v)]));
      });

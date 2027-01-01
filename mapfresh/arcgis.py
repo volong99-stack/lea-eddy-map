@@ -282,8 +282,7 @@ def _partition_ids(query, filters, oid, meter):
         found = []
         for one in filters:
             found.extend(_partition_ids(query, one, oid, meter))
-        if len(set(found)) != len(found):
-            raise ArcInvalid("duplicate ArcGIS ID across partitions")
+        # The county envelopes overlap. A feature in both is one source key.
         return sorted(set(found))
     reply = _get(query, meter=meter, **filters, returnIdsOnly="true")
     ids = reply.get("objectIds") or []
@@ -380,12 +379,49 @@ def _stop(prepared, meter, requested, folder, meta, **extra):
                 dataLastEditDate=prepared["clock"], editDateField=prepared["editField"], reason=reason)
 
 
+def _has_update_signal(prepared, cursor):
+    """True when this run can add or correct through a stored cursor. A count is not a signal."""
+    cursor = cursor or {}
+    if prepared["clock"] is not None and cursor.get("dataLastEditDate") is not None and cursor.get("sha256"):
+        return True
+    if prepared["editField"] and cursor.get("dataLastEditDate") is not None:
+        return True
+    if prepared["business"] and cursor.get("maxEdited") is not None:
+        return True
+    return False
+
+
+def _count_and_index(prepared, meter, requested, folder, meta, reason):
+    """Count and ID index only. Never downloads feature attributes or geometry."""
+    try:
+        ids = _partition_ids(prepared["query"], prepared["filters"], prepared["oid"], meter)
+    except ArcInvalid as exc:
+        limit = ("No count/IDs query. " + str(exc)
+                 + " The source count and key difference were not estimated.")
+        return _stop(prepared, meter, requested, folder, meta, coverage="limited", markFresh=False,
+                     flag="not-updated", scope="no count/IDs query", coverageLimit=limit, reason=limit)
+    encoded = _encode(ids)
+    digest = hashlib.sha256(encoded).hexdigest()
+    id_file = folder / "ids.json"
+    with id_file.open("xb") as out:
+        out.write(encoded)
+        out.flush()
+        os.fsync(out.fileno())
+    if id_file.read_bytes() != encoded:
+        raise ArcInvalid("Staged source index failed readback")
+    return _stop(prepared, meter, requested, folder, meta, coverage="limited", markFresh=False,
+                 flag="not-updated", countIndex=True, scope="count and index", coverageLimit=reason,
+                 reason=reason, count=len(ids), idsSha256=digest, idPath=str(id_file),
+                 indexPath=str(id_file), indexSha256=digest, indexCount=len(ids))
+
+
 def _incremental(source, stage, cursor):
-    """Transfer a reliable delta, or the service description only when no delta exists.
+    """Transfer a reliable delta, or count and index when no delta exists.
 
     A metadata check is not a fresh layer. Wells_Public publishes no edit clock
-    and no editor-tracking field, so an ordinary open does not download it.
-    Facilities publish last_edited_on. That date is a partition, not proof that
+    and no editor-tracking field, so an ordinary open counts and indexes it and
+    does not download attributes. Facilities with a stored last_edited_on cursor
+    transfer only rows edited after that cursor. That date is not proof that
     every other row is unchanged.
     """
     meter = _Meter()
@@ -411,14 +447,12 @@ def _incremental(source, stage, cursor):
                  "and are not marked fresh. A full reconciliation covers those rows.")
         return _delta(prepared, meter, requested, _and_where(prepared["filters"], clause), business, "limited", limit)
     if business:
-        limit = ("No full-reconciliation cursor is stored for facility edit dates. "
-                 "This open did not download facility rows and does not mark them fresh.")
+        reason = ("No stored edit cursor, so this run cannot update incrementally. "
+                  "Counted and indexed by the service ID query. Not marked fresh.")
     else:
-        limit = ("This layer publishes no service edit clock and no editor-tracking date. "
-                 "The open transferred the service description only. Records are not marked fresh. "
-                 "A full reconciliation is the check that catches new rows, omissions and older corrections.")
-    return _stop(prepared, meter, requested, folder, meta, coverage="limited", markFresh=False,
-                 coverageLimit=limit, scope="metadata", reason=limit)
+        reason = ("No change signal. This layer publishes no service edit clock and no "
+                  "editor-tracking date. Counted and indexed. Not marked fresh.")
+    return _count_and_index(prepared, meter, requested, folder, meta, reason)
 
 
 def _delta(prepared, meter, requested, filters, field, coverage, limit):
@@ -428,7 +462,7 @@ def _delta(prepared, meter, requested, filters, field, coverage, limit):
         reason = f"Incremental {field} partition returned no rows. {limit or 'The stored layer is current with that cursor.'}"
         return _stop(prepared, meter, requested, part["folder"], (part["metaPath"], part["metaSha256"]),
                      coverage=coverage, markFresh=coverage == "complete", coverageLimit=limit,
-                     scope=scope, count=0, reason=reason)
+                     scope=scope, count=0, updated=True, reason=reason)
     reason = f"Incremental {field} partition transferred {len(part['ids']):,} rows. The rest of the layer was not downloaded."
     if limit:
         reason += " " + limit
@@ -441,10 +475,78 @@ def _delta(prepared, meter, requested, filters, field, coverage, limit):
                 maxEdited=_max_attr(part["path"], prepared["business"]))
 
 
-def collect(source, stage, mode="full", cursor=None):
+def _read_ids(prepared, ids, meter):
+    """Feature download of an explicit key list. The caller supplies only the missing keys."""
+    ids = sorted(set(ids))
+    if not ids or any(type(i) is not int for i in ids):
+        raise ArcInvalid("Missing-key fetch needs integer source keys")
+    folder = Path(tempfile.mkdtemp(prefix=prepared["name"] + "-miss-", dir=prepared["root"]))
+    id_file, rows_file = folder / "ids.json", folder / "features.jsonl"
+    encoded = _encode(ids)
+    with id_file.open("xb") as out:
+        out.write(encoded)
+        out.flush()
+        os.fsync(out.fileno())
+    filters = [{"where": "1=1"}]
+    options, required, size = prepared["options"], prepared["required"], prepared["size"]
+    scan = (prepared["query"], filters, prepared["oid"], ids, options, required, size)
+    with rows_file.open("xb") as out:
+        content = _scan(*scan, output=out, meter=meter)
+        out.flush()
+        os.fsync(out.fileno())
+    if _scan(*scan, meter=meter) != content:
+        raise ArcInvalid("Missing-key read changed between passes")
+    with rows_file.open("rb") as inp:
+        if hashlib.file_digest(inp, "sha256").hexdigest() != content:
+            raise ArcInvalid("Staged missing-key rows failed readback")
+    return dict(path=str(rows_file), sha256=content, idPath=str(id_file),
+                idsSha256=hashlib.sha256(encoded).hexdigest(), count=len(ids))
+
+
+def _full_from_index(prepared, meter, installed_ids):
+    """Full update for a source with no change signal: fetch only keys the kept index shows missing."""
+    requested = _now()
+    folder = Path(tempfile.mkdtemp(prefix=prepared["name"] + "-idx-", dir=prepared["root"]))
+    meta = _write_meta(folder, prepared["metadata"])
+    reason = ("No change signal. A full update fetches only the keys the kept index shows are missing. "
+              "Counted and indexed. Not marked fresh.")
+    indexed = _count_and_index(prepared, meter, requested, folder, meta, reason)
+    if not indexed.get("countIndex"):
+        return indexed
+    if installed_ids is None:
+        limit = ("No change signal. The installed source-key index is not stored, so this full update "
+                 "did not download records and did not estimate which keys are missing. Not marked fresh.")
+        indexed["reason"] = indexed["coverageLimit"] = limit
+        return indexed
+    if not isinstance(installed_ids, list) or any(type(i) is not int for i in installed_ids):
+        raise ArcInvalid("Installed index is not a list of integer keys")
+    have = set(installed_ids)
+    source_ids = json.loads(Path(indexed["indexPath"]).read_text(encoding="utf-8"))
+    missing = [i for i in source_ids if i not in have]
+    if not missing:
+        limit = ("No change signal. The kept index shows no missing keys. "
+                 "No records were downloaded. Not marked fresh.")
+        indexed["reason"] = indexed["coverageLimit"] = limit
+        return indexed
+    part = _read_ids(prepared, missing, meter)
+    indexed.update(path=part["path"], sha256=part["sha256"], idPath=part["idPath"],
+                   idsSha256=part["idsSha256"], count=part["count"], fullReads=2, partial=True,
+                   missingKeys=len(missing), keepVintage=True, scope="missing keys from the kept index")
+    indexed["flag"] = None
+    indexed["reason"] = (f"Fetched {len(missing):,} keys the kept index showed were not installed. "
+                         "Other records were not re-read and are not marked fresh.")
+    return indexed
+
+
+def collect(source, stage, mode="full", cursor=None, installed_ids=None):
     """Return a verified observation, never a decision about installed data."""
-    if mode == "full":
-        return _full(source, stage)
     if mode == "incremental":
         return _incremental(source, stage, cursor)
-    raise ArcInvalid("Unknown ArcGIS transfer mode")
+    if mode != "full":
+        raise ArcInvalid("Unknown ArcGIS transfer mode")
+    cursor = cursor or {}
+    meter = _Meter()
+    prepared = _prepare(dict(source, _stage=stage), meter)
+    if _has_update_signal(prepared, cursor):
+        return _full(source, stage)
+    return _full_from_index(prepared, meter, installed_ids)

@@ -131,3 +131,118 @@ def store_cursor(source, value):
         out.flush()
         os.fsync(out.fileno())
     os.replace(tmp, path)
+
+
+def _source_name(source):
+    if not re.fullmatch(r'[A-Za-z0-9._-]{1,80}', source):
+        raise ValueError('Unsafe source name')
+    return source
+
+
+def index_bytes(ids):
+    """Canonical source-key index. The same bytes are the index hash input."""
+    if not isinstance(ids, list) or any(type(item) is not int for item in ids):
+        raise ValueError('Source index is not a list of integer keys')
+    if ids != sorted(set(ids)):
+        raise ValueError('Source index is not a sorted set of keys')
+    return (json.dumps(ids, separators=(',', ':')) + '\n').encode('ascii')
+
+
+def index_hash(ids):
+    return hashlib.sha256(index_bytes(ids)).hexdigest()
+
+
+def retain_index(source, retrieved, run, ids):
+    """Keep this run's count and key index. History is append-only and is never purged.
+
+    Identical index bytes share one file, the same way identical payloads do.
+    A later run appends its own history line and does not rewrite an older one.
+    """
+    source = _source_name(source)
+    if not re.fullmatch(r'[a-f0-9]{20}', run):
+        raise ValueError('Unsafe index run id')
+    if not isinstance(retrieved, str) or not retrieved or len(retrieved) > 40 or '\n' in retrieved:
+        raise ValueError('Unsafe index time')
+    raw = index_bytes(ids)
+    digest = hashlib.sha256(raw).hexdigest()
+    folder = physical_stage(pulls() / 'indexes' / source)
+    dest = folder / (digest + '.json')
+    if dest.exists():
+        if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
+            raise ValueError('Stored index does not match its checksum')
+    else:
+        tmp = folder / (digest + '.' + secrets.token_hex(4) + '.partial')
+        with tmp.open('xb') as out:
+            out.write(raw)
+            out.flush()
+            os.fsync(out.fileno())
+        if hashlib.sha256(tmp.read_bytes()).hexdigest() != digest:
+            tmp.unlink(missing_ok=True)
+            raise ValueError('Index changed before it was stored')
+        try:
+            os.replace(tmp, dest)
+        except FileExistsError:
+            tmp.unlink(missing_ok=True)
+        if hashlib.sha256(dest.read_bytes()).hexdigest() != digest:
+            raise ValueError('Stored index failed readback')
+    event = {'source': source, 'retrieved': retrieved, 'run': run, 'count': len(ids),
+             'sha256': digest, 'file': source + '/' + digest + '.json'}
+    line = (json.dumps(event, sort_keys=True, separators=(',', ':')) + '\n').encode('ascii')
+    path = physical_stage(pulls() / 'indexes') / 'history.jsonl'
+    fd = os.open(path, os.O_CREAT | os.O_WRONLY | os.O_APPEND)
+    try:
+        os.write(fd, line)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return {'count': len(ids), 'sha256': digest, 'file': event['file']}
+
+
+def installed_ids(source):
+    """Source keys the map holds, or None when that index has not been stored."""
+    source = _source_name(source)
+    path = pulls() / 'installed' / (source + '.json')
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text(encoding='ascii'))
+    ids = data.get('ids')
+    if index_hash(ids) != data.get('sha256'):
+        raise ValueError('Installed index does not match its checksum')
+    return ids
+
+
+def remember_installed(source, ids):
+    """Record keys the map holds. Older snapshots stay. This does not delete an index."""
+    source = _source_name(source)
+    digest = index_hash(ids)
+    folder = physical_stage(pulls() / 'installed')
+    body = (json.dumps({'count': len(ids), 'ids': ids, 'sha256': digest},
+                       separators=(',', ':')) + '\n').encode('ascii')
+    snap = folder / (source + '-' + digest + '.json')
+    if not snap.exists():
+        tmp = folder / (source + '-' + digest + '.' + secrets.token_hex(4) + '.partial')
+        with tmp.open('xb') as out:
+            out.write(body)
+            out.flush()
+            os.fsync(out.fileno())
+        try:
+            os.replace(tmp, snap)
+        except FileExistsError:
+            tmp.unlink(missing_ok=True)
+    pointer = folder / (source + '.json')
+    tmp = folder / (source + '.' + secrets.token_hex(4) + '.tmp')
+    with tmp.open('xb') as out:
+        out.write(body)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(tmp, pointer)
+    return digest
+
+
+def key_difference(source_ids, installed):
+    """Keys the source has that the map does not, and installed keys the source no longer lists."""
+    source_set = set(source_ids)
+    installed_set = set(installed)
+    return {'sourceCount': len(source_ids), 'installedCount': len(installed),
+            'notInstalled': len(source_set - installed_set),
+            'notInSource': len(installed_set - source_set)}

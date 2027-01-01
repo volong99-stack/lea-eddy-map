@@ -65,8 +65,8 @@ def download(s, stage, pin, mode='full'):
         # No byte cursor. Do not pull the archive on an ordinary open.
         return dict(url=url, checked=now(), incremental=True, coverage='limited', transferBytes=0,
                     scope='no validator',
-                    coverageLimit='This file source has no stored strong validator. Incremental open did not download it and does not mark it fresh.',
-                    reason='No stored strong validator. Incremental open did not download this archive.')
+                    coverageLimit='This file source has no stored strong validator and no count/IDs query. Incremental open did not download it and does not mark it fresh.',
+                    reason='No stored strong validator and no count/IDs query. Incremental open did not download this archive and does not mark it fresh.')
     if has_validator:
         heads['If-None-Match'] = pin['etag']
     try:
@@ -126,7 +126,8 @@ def collect(s, stage, pin, mode='full'):
         import ftpcheck
         return ftpcheck.observe(s, stage, pin)
     if s['kind'] == 'arcgis':
-        return arcgis.collect(s, stage, mode=mode, cursor=pulllog.cursor(s['id']))
+        return arcgis.collect(s, stage, mode=mode, cursor=pulllog.cursor(s['id']),
+                              installed_ids=pulllog.installed_ids(s['id']))
     if s['kind'] == 'file':
         return download(s, stage, pin, mode)
     raise NotImplementedError(s.get('reason') or 'No verifiable publication signal')
@@ -135,6 +136,37 @@ def collect(s, stage, pin, mode='full'):
 def evidence(obs):
     return {k: obs[k] for k in ('url', 'finalUrl', 'sha256', 'idsSha256', 'count', 'bytes',
                                  'etag', 'modified', 'fullReads', 'oidField', 'memberSha256', 'rowCount') if obs.get(k) is not None}
+
+
+def index_account(source_id, obs, pin, run):
+    """Keep the source index and compare it with the keys the map holds.
+
+    A matching pinned census is itself the installed index. Without either the
+    stored keys or that match, the key difference is not estimated.
+    """
+    path = obs.get('indexPath') or obs.get('idPath')
+    ids = json.loads(Path(path).read_text(encoding='utf-8'))
+    digest = pulllog.index_hash(ids)
+    expected = obs.get('indexSha256') or obs.get('idsSha256')
+    if digest != expected:
+        raise ValueError('Source index hash does not match the query')
+    kept = pulllog.retain_index(source_id, obs.get('checked') or obs.get('requested'), run, ids)
+    installed = pulllog.installed_ids(source_id)
+    pin_hash = (pin or {}).get('idsSha256')
+    if installed is None and pin_hash and pin_hash == digest:
+        pulllog.remember_installed(source_id, ids)
+        installed = ids
+    counts = {'sourceCount': len(ids), 'indexHash': digest, 'indexFile': kept['file']}
+    if installed is None:
+        counts['difference'] = 'not estimated'
+        counts['differenceLimit'] = (
+            'Installed source-key index is not stored and this index does not match a pinned '
+            'census, so the key difference was not estimated.')
+        if pin and pin.get('count') is not None:
+            counts['pinnedSourceCount'] = pin['count']
+        return counts
+    counts.update(pulllog.key_difference(ids, installed))
+    return counts
 
 
 def staging_area():
@@ -199,7 +231,7 @@ def _archive(state, sources, rows, observations, stage, mode):
                 'source': source['id'],
                 'retrieved': obs.get('requested') or row.get('checked') or state.get('started'),
                 'vintage': vintage,
-                'checksum': obs.get('sha256') or obs.get('metaSha256'),
+                'checksum': obs.get('sha256') or obs.get('idsSha256') or obs.get('metaSha256'),
                 'status': status,
                 'counts': row.get('counts') or {},
                 'mode': mode,
@@ -213,10 +245,15 @@ def _archive(state, sources, rows, observations, stage, mode):
                 'incomplete': incomplete,
                 'reason': row.get('reason'),
                 'checked': row.get('checked'),
+                'flag': row.get('flag'),
+                'verifiedVintage': row.get('verifiedVintage'),
+                'verifiedRetrieved': row.get('verifiedRetrieved'),
+                'indexFile': row.get('indexFile'),
                 'base': state.get('base'),
                 'active': state.get('active'),
                 'archiveError': error,
             })
+            row.pop('indexFile', None)
     except Exception as exc:
         state['logError'] = short(exc)
 
@@ -240,25 +277,50 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                 progress(json.loads(encode(state)))
         def record(s, status, reason, obs=None, counts=None):
             info = obs or {}
+            shown = dict(counts or {})
+            index_file = shown.pop('indexFile', None)
             rows[s['id']] = dict(status=status, reason=reason, checked=info.get('checked') or now(),
-                                 signal=evidence(info), counts=counts or {}, mode=info.get('mode') or mode,
+                                 signal=evidence(info), counts=shown, mode=info.get('mode') or mode,
                                  scope=info.get('scope'), coverage=info.get('coverage'),
                                  coverageLimit=info.get('coverageLimit'),
                                  transferBytes=info.get('transferBytes'), requested=info.get('requested'))
+            if index_file:
+                rows[s['id']]['indexFile'] = index_file
+        def stamp_flag(s):
+            prior = pins.get(s['id']) or {}
+            rows[s['id']]['flag'] = 'not-updated'
+            rows[s['id']]['verifiedVintage'] = prior.get('vintage') or s.get('vintage') or 'Vintage not recorded'
+            rows[s['id']]['verifiedRetrieved'] = prior.get('retrieved') or s.get('retrieved')
         def pin(s, obs, result):
             # An unchanged projection does not touch the installed pin, edition or timestamps.
+            # A count-and-index result is never fresh and never rewrites the vintage.
             coverage = result.get('coverage') or obs.get('coverage')
-            if not result['changed']:
-                status = 'UNVERIFIABLE' if coverage == 'limited' else 'FRESH'
-                if status == 'FRESH':
-                    accepted.add(s['id'])
-                record(s, status, result['reason'], obs, result.get('counts') or {})
+            if result.get('flag') == 'not-updated' or (not result['changed'] and not result.get('updated')
+                                                       and coverage == 'limited'):
+                record(s, 'FLAGGED', result['reason'], obs, result.get('counts') or {})
+                stamp_flag(s)
                 if coverage:
                     rows[s['id']]['coverage'] = coverage
                 return
+            if not result['changed']:
+                status = 'CHECKED' if coverage == 'limited' else 'FRESH'
+                accepted.add(s['id'])
+                record(s, status, result['reason'], obs, result.get('counts') or {})
+                if coverage:
+                    rows[s['id']]['coverage'] = coverage
+                prior = pins.get(s['id']) or {}
+                rows[s['id']]['verifiedVintage'] = prior.get('vintage') or s.get('vintage') or 'Vintage not recorded'
+                rows[s['id']]['verifiedRetrieved'] = prior.get('retrieved') or s.get('retrieved')
+                return
             entry = dict(evidence(obs), url=s['url'], counts=result.get('counts', {}))
             entry['retrieved'] = obs.get('checked') or now()
-            entry['vintage'] = 'Verified revision ' + entry['sha256'][:12]
+            if result.get('keepVintage'):
+                prior = pins.get(s['id']) or {}
+                entry['vintage'] = prior.get('vintage') or ('Verified revision ' + entry['sha256'][:12])
+                if prior.get('retrieved'):
+                    entry['retrieved'] = prior['retrieved']
+            else:
+                entry['vintage'] = 'Verified revision ' + entry['sha256'][:12]
             pins[s['id']] = entry
             accepted.add(s['id'])
             record(s, 'PENDING', result['reason'], obs, entry['counts'])
@@ -293,9 +355,19 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
         def reconcile(s, obs):
             old = pins.get(s['id'], {})
             expected = old.get('sha256') or s.get('sha256')
+            if obs.get('countIndex') and (obs.get('indexPath') or obs.get('idPath')) and not obs.get('indexCounts'):
+                obs = dict(obs)
+                obs['indexCounts'] = index_account(s['id'], obs, old, state['run'])
             if obs.get('incremental') and not obs.get('path'):
-                return dict(changed=False, files={}, counts={}, coverage=obs.get('coverage') or 'limited',
-                            reason=obs.get('reason') or obs.get('coverageLimit') or 'Incremental check transferred no records.')
+                updated = bool(obs.get('updated') or obs.get('markFresh'))
+                flag = obs.get('flag')
+                if not updated and flag != 'not-updated':
+                    flag = 'not-updated'
+                return dict(changed=False, files={}, counts=obs.get('indexCounts') or {},
+                            coverage=obs.get('coverage') or 'limited',
+                            reason=obs.get('reason') or obs.get('coverageLimit')
+                            or 'Incremental check transferred no records.',
+                            flag=flag, updated=updated)
             if s['kind'] == 'ftp':
                 return dict(changed=False, files={}, counts={}, reason=obs['reason'])
             if s.get('member') and not obs.get('validated'):
@@ -306,7 +378,15 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                 return dict(changed=False, files={}, counts=old.get('counts', {}),
                             reason='Strong ETag confirmed the pinned archive.' if obs.get('validated')
                             else 'SHA-256 matches the installed source archive.')
-            return adapters.reconcile(s, obs, view, stage)
+            result = adapters.reconcile(s, obs, view, stage)
+            if obs.get('indexCounts') or obs.get('keepVintage'):
+                result = dict(result)
+                if obs.get('indexCounts'):
+                    result['counts'] = {**(result.get('counts') or {}), **obs['indexCounts']}
+                if obs.get('keepVintage'):
+                    result['keepVintage'] = True
+                    result['reason'] = ((result.get('reason') or '') + ' ' + (obs.get('reason') or '')).strip()
+            return result
 
         publish()
         try:
@@ -321,7 +401,8 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
         group = [s for s in sources if s.get('onrrFile')]
         for s in sources:
             if s['kind'] == 'manual' and not s.get('url'):
-                record(s, 'UNVERIFIABLE', s.get('reason') or 'No public revision can be checked.')
+                record(s, 'FLAGGED', s.get('reason') or 'No public revision can be checked. No count/IDs query. Not marked fresh.')
+                stamp_flag(s)
         publish()
         # Bounded independent pools keep the 114 production archives from
         # delaying the spatial census or the ONRR join.
@@ -342,11 +423,14 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                     if not s.get('onrrFile'):
                         accept([s], reconcile(s, obs))
                 except (arcgis.ArcUnavailable, URLError, TimeoutError, ConnectionError) as e:
-                    record(s, 'UNAVAILABLE', short(e), obs)
+                    record(s, 'UNAVAILABLE', 'source unavailable: ' + short(e), obs)
+                    stamp_flag(s)
                 except NotImplementedError as e:
-                    record(s, 'UNVERIFIABLE', short(e), obs)
+                    record(s, 'FLAGGED', short(e), obs)
+                    stamp_flag(s)
                 except Exception as e:
-                    record(s, 'STALE', short(e), obs)
+                    record(s, 'FLAGGED', 'pull failed: ' + short(e), obs)
+                    stamp_flag(s)
                 publish()
         if group:
             skipped = mode == 'incremental' and any(
@@ -355,8 +439,9 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                 for s in group:
                     if s['id'] not in rows:
                         info = observations.get(s['id']) or {}
-                        record(s, 'UNVERIFIABLE', info.get('coverageLimit') or info.get('reason')
-                               or 'Incremental open did not download this archive and does not mark it fresh.', info)
+                        record(s, 'FLAGGED', info.get('coverageLimit') or info.get('reason')
+                               or 'No stored strong validator and no count/IDs query. Incremental open did not download this archive and does not mark it fresh.', info)
+                        stamp_flag(s)
             else:
                 try:
                     if len(group) != 3 or any(s['id'] not in observations for s in group):
@@ -366,8 +451,10 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
                 except Exception as e:
                     for s in group:
                         if s['id'] not in rows:
-                            record(s, 'UNVERIFIABLE' if isinstance(e, NotImplementedError) else 'STALE',
-                                   short(e), observations.get(s['id']))
+                            record(s, 'FLAGGED',
+                                   short(e) if isinstance(e, NotImplementedError) else 'pull failed: ' + short(e),
+                                   observations.get(s['id']))
+                            stamp_flag(s)
         try:
             # These historical OCD references lack a comparable source revision.
             # Preserve their installed joins byte-for-byte (or, for facilities,
@@ -376,7 +463,7 @@ def cycle(root=PRIMARY, observe=collect, progress=None, apply=True, entries=None
             historical = {'ftp_facility', 'ftp_dictionary', 'ftp_acreage', 'ftp_spacingunit'}
             retained = {s['id'] for s in sources if s['id'] in historical and s['kind'] == 'ftp'
                         and not s.get('stamp') and not s.get('sourceSha256')
-                        and rows.get(s['id'], {}).get('status') == 'UNVERIFIABLE'}
+                        and rows.get(s['id'], {}).get('status') in ('UNVERIFIABLE', 'FLAGGED')}
             required = {s['id'] for s in sources if s['kind'] != 'manual'} - retained
             installing = bool(outputs or rebuilt['dependencies'] or rebuilt['index'] or pins != view.meta['pins'])
             if mode == 'full' and (set(rows) != {s['id'] for s in sources} or not required.issubset(accepted)):

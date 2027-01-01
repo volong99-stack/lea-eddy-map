@@ -30,7 +30,8 @@
     '<footer>Each tab keeps one data version. Reload to open a verified update. Times are in UTC.</footer>';
   document.body.appendChild(box);
   const q = selector => box.querySelector(selector);
-  const choices = ["All statuses", "FRESH", "UPDATED", "STALE", "UNAVAILABLE", "UNVERIFIABLE", "Checking"];
+  const choices = ["All statuses", "FRESH", "UPDATED", "CHECKED", "FLAGGED", "STALE", "UNAVAILABLE", "UNVERIFIABLE", "Checking"];
+  const shown = new Set(choices.slice(1, 8));
   choices.forEach(label => q("select").add(new Option(label, label)));
   bar.onclick = () => { box.showModal(); render(); };
   q("#mf-close").onclick = () => box.close();
@@ -39,7 +40,7 @@
   function rowFor(s) {
     const row = feed.rows?.[s.id];
     if (row?.status === "PENDING") return {...row,status:"Checking",reason:"Staged. Waiting for all required sources."};
-    if (row && choices.slice(1, 6).includes(row.status) && row.checked) return row;
+    if (row && shown.has(row.status) && row.checked) return row;
     if (s.kind === "manual") return {status:"UNVERIFIABLE", reason:s.reason, checked:null};
     if (failed || feed.complete) return {status:"UNAVAILABLE", reason:banner || "No current check result."};
     return {status:"Checking", reason:"Using the installed version."};
@@ -48,15 +49,21 @@
     const list = all.map(s => [s, rowFor(s)]);
     const counts = {};
     for (const [, r] of list) counts[r.status] = 1 + (counts[r.status] || 0);
-    const warning = counts.UNVERIFIABLE ? "Warning · " + counts.UNVERIFIABLE + " sources cannot be verified" : "";
-    const hint = [counts.STALE && counts.STALE + " stale", counts.UNAVAILABLE && counts.UNAVAILABLE + " unavailable",
-      counts.UPDATED && counts.UPDATED + " updated", counts.Checking && counts.Checking + " checking"].filter(Boolean).join(" · ");
+    const held = (counts.FLAGGED || 0) + (counts.UNVERIFIABLE || 0);
+    const warning = held ? "Warning · " + held + " sources did not update" : "";
+    const hint = [counts.FLAGGED && counts.FLAGGED + " not updated", counts.STALE && counts.STALE + " stale",
+      counts.UNAVAILABLE && counts.UNAVAILABLE + " unavailable",
+      counts.UPDATED && counts.UPDATED + " updated", counts.CHECKED && counts.CHECKED + " checked",
+      counts.Checking && counts.Checking + " checking"].filter(Boolean).join(" · ");
     const checked = feed.completed || (failed ? feed.attempted : null);
     barTitle.textContent = "Data freshness · " + (hint || warning || list.length + " sources");
     barDetail.textContent = "Production through Oct 2026 · Last check " +
       (checked ? fmt(checked) : feed.complete || failed ? "unavailable" : "in progress");
     bar.title = [warning,banner,"Open for individual source vintages and checks"].filter(Boolean).join(" · ");
-    bar.classList.toggle("mf-warn", !!(warning || counts.STALE || counts.UNAVAILABLE || failed));
+    bar.classList.toggle("mf-warn", !!(warning || counts.STALE || counts.UNAVAILABLE || counts.FLAGGED || failed));
+    const flags = {};
+    for (const [s, r] of list) flags[s.id] = r;
+    window.NMSourceFlags = {rows: flags, completed: feed.completed || null, id: version.id};
     if (!box.open) return;
     q("#mf-summary").textContent = (feed.direct ? "Live source comparison" : local ? "Local helper" : "Published checks") + " · " +
       choices.slice(1).filter(k => counts[k]).map(k => counts[k] + " " + k.toLowerCase()).join(" · ");
@@ -79,7 +86,12 @@
       if (pin.retrieved || s.retrieved || !s.vintage) installed.append(el("small", "Retrieved · " + fmt(pin.retrieved || s.retrieved)));
       const stamp = el("td", r.checked ? fmt(r.checked) : "No check yet");
       if (r.signal?.modified && !/^\d{14}/.test(r.signal.modified)) stamp.append(el("small", "Source modified · " + r.signal.modified));
-      result.append(el("b", r.status, "mf-badge mf-" + r.status), el("small", r.reason || ""));
+      const label = r.status === "FLAGGED" ? "NOT UPDATED" : r.status;
+      result.append(el("b", label, "mf-badge mf-" + r.status), el("small", r.reason || ""));
+      if (r.flag === "not-updated" || r.verifiedVintage) {
+        result.append(el("small", "Last verified vintage · " + (r.verifiedVintage || "not recorded")
+          + (r.verifiedRetrieved ? " · retrieved " + fmt(r.verifiedRetrieved) : "")));
+      }
       if (r.signal?.sha256 || r.signal?.idsSha256) {
         const detail = el("details");
         detail.append(el("summary", "Revision evidence"));
@@ -174,23 +186,82 @@
     const tracked = data.editFieldsInfo || {};
     return {bytes: text.length, dataLastEditDate: edit.dataLastEditDate || null, editDateField: tracked.editDateField || null};
   }
+  async function sha256Hex(text) {
+    if (!window.crypto?.subtle) return null;
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  async function idCensus(source) {
+    // Count and object-id index only. Attributes and geometry stay on the service.
+    const boxes = source.geometries || (source.geometry ? [source.geometry] : [null]);
+    const ids = new Set();
+    for (const box of boxes) {
+      const common = {f:"json", where: source.where || "1=1"};
+      if (box) Object.assign(common, {geometry: box.join(","), geometryType:"esriGeometryEnvelope",
+        spatialRel:"esriSpatialRelIntersects", inSR:"4326"});
+      const ask = extra => fetch(source.url + "/query?" + new URLSearchParams({...common, ...extra}),
+        {credentials:"omit", cache:"no-store", referrerPolicy:"no-referrer", signal:AbortSignal.timeout(55000)})
+        .then(async response => {
+          if (!response.ok) throw Error("no count/IDs query");
+          const body = await response.json();
+          if (!body || body.error) throw Error("no count/IDs query");
+          return body;
+        });
+      const counted = await ask({returnCountOnly:"true"});
+      const listed = await ask({returnIdsOnly:"true"});
+      if (typeof counted.count !== "number" || !Array.isArray(listed.objectIds)
+          || listed.exceededTransferLimit || listed.objectIds.length !== counted.count
+          || new Set(listed.objectIds).size !== listed.objectIds.length)
+        throw Error("no count/IDs query");
+      for (const id of listed.objectIds) {
+        if (!Number.isInteger(id)) throw Error("no count/IDs query");
+        ids.add(id);
+      }
+    }
+    const list = [...ids].sort((a, b) => a - b);
+    return {count: list.length, hash: await sha256Hex(JSON.stringify(list) + "\n")};
+  }
   async function directCheck(reason) {
-    // A static host and a bare file cannot run the native archive validators.
-    // Read the service description only. Never install browser responses and
-    // never mark a layer fresh from this check.
-    banner = reason + " This browser pass reads service descriptions only. It does not download layers or mark them fresh.";
+    // A static host and a bare file cannot install an update. Count and index
+    // each probed layer. Never mark a layer fresh from this pass.
+    banner = reason + " This browser pass counts and indexes. It does not download layers or mark them fresh.";
     feed = {rows:{},direct:true};
     render();
     await Promise.all(Object.entries(probes).map(async ([id, source]) => {
       let row;
+      const pin = version.pins[id] || {};
+      const vintage = pin.vintage || version.sources.find(s => s.id === id)?.vintage || "Vintage not recorded";
       try {
         const signal = await layerFacts(source);
         const tracked = signal.editDateField ? " Row edits are tracked in " + signal.editDateField + "." : " This layer has no editor-tracking field.";
-        row = {signal,status:"UNVERIFIABLE",reason:
-          "Service description " + signal.bytes.toLocaleString() + " bytes." + tracked +
-          " Records were not downloaded and are not marked fresh."};
+        let index = null, indexError = "";
+        try { index = await idCensus(source); }
+        catch (err) { indexError = err.message || "no count/IDs query"; }
+        const counts = {};
+        let detail;
+        if (!index) {
+          detail = " No count/IDs query. " + indexError + " The count and key difference were not estimated.";
+        } else if (index.hash && source.baseline && index.hash === source.baseline) {
+          counts.sourceCount = counts.installedCount = index.count;
+          counts.notInstalled = counts.notInSource = 0;
+          counts.indexHash = index.hash;
+          detail = " Counted and indexed. The ID index matches the installed census.";
+        } else if (!index.hash) {
+          counts.sourceCount = index.count;
+          detail = " Counted " + index.count.toLocaleString() + " source records. This browser could not hash the index, so the key difference was not estimated.";
+        } else {
+          counts.sourceCount = index.count;
+          counts.indexHash = index.hash;
+          counts.difference = "not estimated";
+          detail = " Counted and indexed. The ID index does not match the installed census hash, and this browser does not hold the installed key list, so the key difference was not estimated.";
+        }
+        row = {signal, status:"FLAGGED", flag:"not-updated", counts,
+          verifiedVintage: vintage, verifiedRetrieved: pin.retrieved || null,
+          reason: "Service description " + signal.bytes.toLocaleString() + " bytes." + tracked + detail + " Not marked fresh."};
       } catch {
-        row = {status:"UNAVAILABLE",reason:"Live service description unavailable or incomplete."};
+        row = {status:"UNAVAILABLE", flag:"not-updated", verifiedVintage: vintage,
+          verifiedRetrieved: pin.retrieved || null,
+          reason:"source unavailable: live service description unavailable or incomplete."};
       }
       feed.rows[id] = {...row,checked:new Date().toISOString()};
       render();
