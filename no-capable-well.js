@@ -24,16 +24,15 @@
    horizontal wells, it can be misleading. Only the take points matters. Production comes from the take points."
    Dec 29 drop-the-segments decision: DROP THE SEGMENTS. Points only. Supersedes the
    earlier segment version (08DB5440), which also counted the straight line between consecutive bottom holes.
-   Applied with the data the map has (data/bottom-holes.js directionFlag and bottomHoleRecords; no take-point
-   fields exist in the map data):
+   Point tests use data/bottom-holes.js directionFlag and bottomHoleRecords. If the well has no usable
+   bottom entry, the OCD roster direction in data/wells-points.js determines surface eligibility.
    - Vertical (V) wells: unchanged, surface point OR primary recorded bottom hole.
    - Horizontal (H) and directional (D) wells: the surface point does not count. The well is inside a case
      only when a recorded bottom hole point (every bottomHoleRecords entry, plus the primary bottomHole if it
      is not among them) is inside the case. No straight lines are drawn between bottom-hole records, so a
      lateral that passes through a case with no recorded bottom hole inside it does not hold that case.
-     H/D wells with no usable bottom hole cannot hold a case.
-   - No direction flag (blank, or the well is absent from bottom-holes.js): unchanged, surface point OR
-     primary recorded bottom hole when one exists; surface point only when none exists.
+     H/D wells with no usable bottom hole get no point credit. The separate spacing-unit test still applies.
+   - No direction flag: surface point OR primary recorded bottom hole when one exists.
    The bottom hole is the toe end of the well as the data records it, not a surveyed take point; true
    take points are not in the map data.
    Dec 29 ONRR association build: direct lease holding keeps the points-only test above
@@ -505,6 +504,7 @@
 
   function prepare(wells, idleSrc, bottomSrc) {
     var byApi = new Map();
+    var rosterLaterals = new Set();
     var producing = [], shutin = [], active = [], ta = [];
     var idleWells = mapIdle(wells, idleSrc);
     var idleSet = new Set(Object.keys(idleWells).map(digits));
@@ -521,6 +521,8 @@
         operator: recordedOperator(w)
       };
       if (!isFinite(p.lng) || !isFinite(p.lat)) continue;
+      var direction = String(w[13] || "").trim().toUpperCase();
+      if (direction === "H" || direction === "D") rosterLaterals.add(p.api);
       byApi.set(p.api, p);
       if (p.status === ACTIVE) {
         active.push(p);
@@ -545,11 +547,12 @@
     var bottoms = indexBottoms(bottomSrc);
     function isLateral(b) { return !!b && (b.flag === "H" || b.flag === "D"); }
     function wellIndex(points) {
-      if (!bottoms.size) return buildIndex(points);
       var all = [];
       for (var k = 0; k < points.length; k++) {
         var p0 = points[k];
         var b = bottoms.get(p0.api);
+        // Even with an empty bottom file, a roster H/D surface is never a take point.
+        if (!b && rosterLaterals.has(p0.api)) continue;
         if (isLateral(b)) {
           // Take-point ruling: H/D wells are placed by recorded bottom holes only, never by the surface hole.
           var pts = b.pts, prev = null;
@@ -576,12 +579,17 @@
       return buildIndex(all);
     }
     var geomStats = null;
-    if (bottoms.size) {
+    if (bottomSrc) {
       geomStats = { V: 0, H: 0, D: 0, blankWithBottom: 0, blankNoBottom: 0, notInBottomData: 0, otherFlag: 0,
         lateralNoBottom: 0, lateralMultiRecord: 0, multiRecordAll: 0, lateralSegments: 0, surfaceFallback: 0 };
       byApi.forEach(function (p) {
         var b = bottoms.get(p.api);
-        if (!b) { geomStats.notInBottomData++; geomStats.surfaceFallback++; return; }
+        if (!b) {
+          geomStats.notInBottomData++;
+          if (rosterLaterals.has(p.api)) geomStats.lateralNoBottom++;
+          else geomStats.surfaceFallback++;
+          return;
+        }
         if (b.records > 1) geomStats.multiRecordAll++;
         if (b.flag === "V") geomStats.V++;
         else if (b.flag === "H" || b.flag === "D") {
@@ -2087,10 +2095,10 @@
     return "Idle-well basis: dataset last full month " + prep.lastFullMonth +
       ". Days idle are calendar days from the end of each well's last producing month to today. " +
       (prep.bottomsReady ? "Case tests (Dec 29 take-point ruling): vertical wells, and wells with no direction flag, use the surface point or the recorded bottom hole. " +
-        "Horizontal and directional wells do not use the surface hole; they count only when a recorded bottom hole point is inside the case (bottom hole points only). " +
+        "Horizontal and directional wells receive point credit only for recorded bottom holes inside the case. The spacing-unit test is separate. " +
         "The bottom hole is the toe end of the well, not a surveyed take point; true take points are not in the map data. " +
         prep.bottomCount.toLocaleString("en-US") + " wells have a usable bottom hole" +
-        (prep.geomStats ? "; " + prep.geomStats.lateralNoBottom.toLocaleString("en-US") + " horizontal/directional wells have none and cannot hold a case" : "") +
+        (prep.geomStats ? "; " + prep.geomStats.lateralNoBottom.toLocaleString("en-US") + " horizontal/directional wells have none and receive no point credit" : "") +
         ". " : "") +
       (prep.holding ? "Screening rules (Dec 30, 2026). The map uses a recorded MLRS end date first, then ONRR’s. If neither supplies an end date, it computes a standard term of 10 years for leases or 2 years for CAs. Participating areas and units have no standard term. CHECK flags missing evidence, computed term dates and every listing based on no credited production. Bulk data can lag the register. Check the current Serial Register Page (SRP) and production records. CHECK leaves list membership unchanged. " +
         "The production screen uses oil or gas reported from " + prep.holding.accuracy.producingSince + " onward for an Active or New completion. It excludes plugged, cancelled, never-drilled, injection, disposal, water-supply, gas-storage and miscellaneous wells. " +
