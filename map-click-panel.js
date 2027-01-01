@@ -376,6 +376,17 @@ function mount(api){
    if(panel.dataset.view==="map2d")api.wellActions?.(box,p);
    return;
   }
+  // A record can also be opened independently of the Wells layer.
+  if(!window.NM_BOTTOM_HOLES&&api.ensureBottomHoles){
+   try{await api.ensureBottomHoles();}
+   catch(error){
+    box.replaceChildren();
+    const retry=el("button","mcp-item",error.message+" Retry",box);
+    retry.type="button";
+    retry.onclick=()=>{box.replaceChildren();wellRecord(box,p);};
+    return;
+   }
+  }
   const id=apiOf(p);
   if(panel.dataset.view==="map2d")api.wellActions?.(box,p);
   el("div","mcp-note","Source: New Mexico OCD well inventory",box);

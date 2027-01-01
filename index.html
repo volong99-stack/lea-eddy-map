@@ -388,7 +388,6 @@
 <script src="production-intervals.js"></script>
 <script src="data/srp.js"></script>
 <script src="data/status-counts.js"></script>
-<script src="data/bottom-holes.js"></script>
 <script src="data/facilities.js"></script>
 <script src="bottomhole-facilities.js"></script>
 <link rel="stylesheet" href="sublayers/switches.css">
@@ -413,11 +412,27 @@ const state = { grid:null, metric:null, formation:"", gridCounty:null,
   series:{}, seriesLoaded:{}, wellsSummary:null, srp: window.NM_SRP||null,
   layers:{}, centroids:{} };
 
+// Share only concurrent reads. A refresh or a retry must still be able to
+// request a script again. Resolve the edition route before testing identity.
+const nmPendingScripts=new Map();
 function loadScript(src){
   src = window.LeaFreshPath(src);
-  return new Promise((res, rej)=>{
+  if(nmPendingScripts.has(src))return nmPendingScripts.get(src);
+  const request=new Promise((resolve,reject)=>{
     const s=document.createElement("script"); s.src=src;
-    s.onload=res; s.onerror=rej; document.body.appendChild(s); });
+    s.onload=resolve;
+    s.onerror=()=>{s.remove();reject(new Error("Could not load "+src));};
+    document.body.appendChild(s);
+  }).finally(()=>nmPendingScripts.delete(src));
+  nmPendingScripts.set(src,request);
+  return request;
+}
+
+// The holding screen uses the same loader. Do not draw paths or report
+// missing placements while the full Atlas inventory is still in flight.
+async function ensureBottomHoles(){
+  if(!window.NM_BOTTOM_HOLES)await loadScript("data/bottom-holes.js");
+  if(!window.NM_BOTTOM_HOLES)throw new Error("Bottom-hole inventory unavailable.");
 }
 
 const map = L.map("map").setView([32.55,-103.7], 9);
@@ -554,8 +569,10 @@ const NMMap2DBands=window.NMMap2DBands=Object.freeze({COUNT:8,
   index:t=>Math.max(0,Math.min(7,Math.floor(8*t))),
   center:i=>(i+.5)/8,
   gradient:colorAt=>"linear-gradient(90deg,"+Array.from({length:8},(_,i)=>colorAt((i+.5)/8)+" "+i*12.5+"% "+(i+1)*12.5+"%").join(",")+")"});
-const gridColor=t=>ramp(NMMap2DBands.on()?NMMap2DBands.center(NMMap2DBands.index(t)):t);
 function colorScale(vals){
+  // One preference snapshot and one palette per scale, not per grid cell.
+  const bands=NMMap2DBands.on()?Array.from({length:NMMap2DBands.COUNT},(_,i)=>ramp(NMMap2DBands.center(i))):null;
+  const gridColor=t=>bands?bands[NMMap2DBands.index(t)]:ramp(t);
   const v = vals.filter(x=>x!=null && x>0);
   if(!v.length) return ()=> "#eee";
   if(state.metric==="Di"){ const lo=Math.min(...v), hi=Math.max(...v);
@@ -625,11 +642,47 @@ function nmTownshipGeometry(geo){
   })};
 }
 
+// Leaflet 1.9 Canvas requests projection at zoomend and again on viewreset.
+// Defer it to the matching update, when the final padded canvas is known.
+// Keep the complete GeoJSON group for lists, exports, selection and restyling.
+// Only grid polygons use this path. Leaflet still clips, simplifies and paints
+// every intersecting ring in its original order with the original settings.
+function nmGridProject(){this._nmDirty=true;}
+function nmGridUpdate(){
+  const r=this._renderer;
+  if(!this._map||r._postponeUpdatePaths)return;
+  const b=r._bounds;
+  if(r._nmPixels!==b){
+    r._nmPixels=b;
+    // Include stroke, hit tolerance and rounding beyond the canvas edge.
+    r._nmExtent=L.latLngBounds(map.layerPointToLatLng(b.min.subtract([8,8])),
+                              map.layerPointToLatLng(b.max.add([8,8])));
+  }
+  if(!r._nmExtent.intersects(this.getBounds())){
+    this._parts=[];
+    this._pxBounds=this._rawPxBounds=null;
+    this._nmDirty=true;
+    return;
+  }
+  if(this._nmDirty){
+    L.Polygon.prototype._project.call(this);
+    this._nmDirty=false;
+  }else if(this._nmWhole&&b.contains(this._pxBounds)){
+    // Pure pan. Unclipped points are unchanged in Leaflet layer coordinates.
+    return;
+  }
+  this._nmWhole=b.contains(this._pxBounds);
+  L.Polygon.prototype._update.call(this);
+}
 function buildGrid(name){
   const geo = name==="sections"? window.NM_SECTIONS : nmTownshipGeometry(window.NM_TOWNSHIPS);
   const layer = L.geoJSON(geo, {renderer:canvasRenderer,
     style:{weight:0.5,color:"#8a8272",fillOpacity:0.1},
     onEachFeature:(f,l)=>{
+      if(l instanceof L.Polygon&&canvasRenderer instanceof L.Canvas){
+        l._project=nmGridProject;
+        l._update=nmGridUpdate;
+      }
       const rings = f.geometry.type==="Polygon" ? f.geometry.coordinates
         : f.geometry.coordinates.flat();
       let x=0,y=0,n=0;
@@ -1278,8 +1331,16 @@ async function toggleWells(on){
     nmNotifyWellFilters();
     return;
   }
-  await ensureWellsPts();
-  await ensureIdle();
+  try{
+    await Promise.all([ensureWellsPts().then(ensureIdle),ensureBottomHoles()]);
+  }catch(error){
+    if(gen===nmWellGeneration&&$("lyWells").checked){
+      $("lyWells").checked=false;
+      toggleWells(false);
+      $("status").textContent=error.message+" Turn Wells on to retry.";
+    }
+    return;
+  }
   if($("nmMatchWells").checked)await ensureSummary();
   else ensureSummary();
   if(gen!==nmWellGeneration || !$("lyWells").checked)return;
@@ -2281,6 +2342,9 @@ NMSublayers.watch(key=>{
   }
   state.layers.counties = L.geoJSON(window.NM_COUNTIES,
     {interactive:false, style:{weight:2,color:"#444",fillOpacity:0}}).addTo(map);
+  // Set the opening view before projecting thousands of grid polygons.
+  if(nmHasCamera)map.setView([nmCamera.lat,nmCamera.lng],nmCamera.zoom,{animate:false,reset:true});
+  else map.fitBounds(state.layers.counties.getBounds());
   nmGridChoices();
   for(const id of ["fStatus","fIdle","fIdleBand","fSpud","areaAuto","layerListFilterOn","q","fmSearch"]){
     const field=$(id),saved=nmSavedMap[id],flag=field.type==="checkbox";
@@ -2308,8 +2372,6 @@ if(window.NMIntervals){
   syncGridControls();
   nmLastWellFilters=nmWellFilterInputs();
   if(!$("lyCounty").checked)map.removeLayer(state.layers.counties);
-  if(nmHasCamera)map.setView([nmCamera.lat,nmCamera.lng],nmCamera.zoom,{animate:false,reset:true});
-  else map.fitBounds(state.layers.counties.getBounds());
 })();
 </script>
 <script src="OSE-Overlay-QA/integrated-ose.js"></script>
@@ -2334,7 +2396,12 @@ if(window.NMIntervals){
     if(point?.manual)return NMManualUI.open(point);
    const version=beginDetail(false,fromRank);
    chooseExport(null);$("detail").textContent="Loading well "+id+"…";
-   await ensureSummary(); if(version!==detailVersion)return;
+   try{await Promise.all([ensureSummary(),ensureBottomHoles()]);}
+   catch(error){
+     if(version===detailVersion)$("detail").textContent=error.message+" Select the well again to retry.";
+     return;
+   }
+   if(version!==detailVersion)return;
    return nmLocation.show(()=>nativeWellSelection(id,fromRank,preferredPhase,exactPoint),[id],{version:()=>detailVersion});
  };
  try{
@@ -2535,7 +2602,7 @@ function nmFitCase(feature){
 // Is a BLM category, or one of its records, on the map: master switch, layer checkbox and disposition sublayer.
 const nmCaseOn=(slot,p)=>nmBlm.on()&&nmCaseSlots.get(slot)?.checked&&
    (!p||!["leases","agreements"].includes(slot)||nmCaseVisible(slot,p));
-window.NMClickPanelUI=window.NMClickPanel.mount({map,L,loadScript:nmLoadCaseFile,
+window.NMClickPanelUI=window.NMClickPanel.mount({map,L,loadScript:nmLoadCaseFile,ensureBottomHoles,
  townships:()=>nmTownshipGeometry(window.NM_TOWNSHIPS),
  pickAt:pt=>pickAt(pt,true),
  caseKinds:CASE_SLOTS.map(c=>c[0]),
